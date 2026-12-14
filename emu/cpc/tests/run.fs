@@ -219,6 +219,29 @@ VARIABLE TOP VARIABLE LEFT
  CPC-664 MACHINE-START 200 PICTURES PRINT-HIMEM S" 42619" SCREEN-HAS? TRUE S" 664 HIMEM" CHECK
  CPC-464 MACHINE-START 150 PICTURES PRINT-HIMEM S" 43903" SCREEN-HAS? TRUE S" 464 HIMEM" CHECK ;
 
-TEST-NOPS TEST-INTERRUPTS TEST-CRTC TEST-RASTER TEST-MODES TEST-MEMORY TEST-PPI TEST-TYPING TEST-AMSDOS DEPTH 0 S" data stack" CHECK
+\ ---- The sound, against values worked out by hand: 50 pictures are 50 x 79872 T-states = 0.99840 s, 47923 samples
+\ (48000 a second); a tone of period 100 is 1000000 / (16 x 100) = 625 Hz, so 624 rises; a falling ramp of the
+\ envelope with R11-R12 = 100 lasts 256 x 100 µs = 25.6 ms, so 39 ramps (and 39 jumps up).
+VARIABLE SAMPLES-SEEN VARIABLE UPS VARIABLE LAST-LEFT VARIABLE MOST-RIGHT VARIABLE MOST-LEFT
+: HEAR ( left right -- ) \ one sample
+ MOST-RIGHT @ MAX MOST-RIGHT ! DUP MOST-LEFT @ MAX MOST-LEFT !
+ DUP 10000 < 0= LAST-LEFT @ 10000 < AND IF 1 UPS +! THEN LAST-LEFT ! ;
+: LISTEN ( pictures -- ) \ counts the samples and the rises of the left channel past 10000, the loudest of each
+ 0 SAMPLES-SEEN ! 0 UPS ! 0 LAST-LEFT ! 0 MOST-RIGHT ! 0 MOST-LEFT !
+ 0 ?DO FRAME SAMPLE# @ SAMPLES-SEEN +! SAMPLE# @ 0 ?DO SAMPLES I 4 * + DUP W@ SWAP 2 + W@ HEAR LOOP LOOP ;
+: QUIET ( -- ) FRESH $F3 $76 2 BYTES ;
+: TEST-SOUND ( -- )
+ QUIET 100 0 AY! 0 1 AY! $3E 7 AY! 15 8 AY! 0 9 AY! 0 10 AY!
+ 50 LISTEN SAMPLES-SEEN @ 47923 S" samples in 50 pictures" CHECK UPS @ 624 S" a tone of 625 Hz" CHECK
+ MOST-LEFT @ 32767 2* 3 / S" A at 15 on the left: 2 / 3" CHECK MOST-RIGHT @ 0 S" C off: the right is silent" CHECK
+ QUIET $3F 7 AY! 15 9 AY! 50 LISTEN MOST-LEFT @ 32767 3 / S" B without tone and noise: 1 / 3 on the left" CHECK
+ MOST-RIGHT @ 32767 3 / S" and 1 / 3 on the right" CHECK
+ QUIET $3F 7 AY! 16 8 AY! 100 11 AY! 0 12 AY! 8 13 AY! 50 LISTEN UPS @ 39 S" falling ramps of 25.6 ms" CHECK
+ MOST-LEFT @ 32767 2* 3 / S" the ramp starts at 15" CHECK
+ QUIET $37 7 AY! 15 8 AY! 50 LISTEN UPS @ 1000 > TRUE S" noise on A" CHECK
+ QUIET $2B 7 AY! 15 8 AY! 15 9 AY! 50 LISTEN MOST-RIGHT @ 32767 3 / S" B with noise on the right" CHECK
+ MOST-LEFT @ 32767 S" A steady and B with noise: all on the left" CHECK ;
+
+TEST-NOPS TEST-INTERRUPTS TEST-CRTC TEST-RASTER TEST-MODES TEST-SOUND TEST-MEMORY TEST-PPI TEST-TYPING TEST-AMSDOS DEPTH 0 S" data stack" CHECK
 CHECKS @ . ." checks, " FAILURES @ . ." failures" CR
 FAILURES @ [IF] -4599 THROW [THEN] BYE

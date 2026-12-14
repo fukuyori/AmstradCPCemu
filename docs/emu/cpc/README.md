@@ -1,8 +1,8 @@
 # Amstrad CPC 464, 664 and 6128 (written in Forth)
 
-The Amstrad CPC: the [Z80](../z80/README.md) at 4 MHz with the wait states of the Gate Array, 64 KiB of RAM (128 KiB on the 6128), the ROMs of Amstrad, the Gate Array, the CRTC (6845), the 8255 and the keyboard. The plan is [PLAN.md](../../PLAN.md) (in Japanese). [日本語](README.ja.md)
+The Amstrad CPC: the [Z80](../z80/README.md) at 4 MHz with the wait states of the Gate Array, 64 KiB of RAM (128 KiB on the 6128), the ROMs of Amstrad, the Gate Array, the CRTC (6845), the 8255, the AY-3-8912 and the keyboard. The plan is [PLAN.md](../../PLAN.md) (in Japanese). [日本語](README.ja.md)
 
-Stages 1 and 2 of the plan are done: the machine runs, BASIC starts and reads the keyboard, and the picture is drawn character by character as the monitor shows it. The sound (stage 3), tapes and snapshots (4), discs (5) and the window (6) come later.
+Stages 1-3 of the plan are done: the machine runs, BASIC starts and reads the keyboard, the picture is drawn character by character as the monitor shows it, and the AY makes its sound. Tapes and snapshots (stage 4), discs (5) and the window (6) come later.
 
 ## Use
 
@@ -20,7 +20,8 @@ CPC-6128 MACHINE-START        \ or CPC-464, CPC-664
 |---|---|
 | `CPC-464` `CPC-664` `CPC-6128` | the machine of the next `MACHINE-START` (6128 at first) |
 | `MACHINE-START` | power on: the ROMs of the machine from `emu/cpc/roms`, the RAM cleared |
-| `FRAME` | runs 79,872 T-states (19.968 ms, 312 lines of 64 µs, the picture the firmware sets) |
+| `FRAME` | runs 79,872 T-states (19.968 ms, 312 lines of 64 µs, the picture the firmware sets); its sound is then in `SAMPLES` |
+| `SAMPLES` `SAMPLE#` | the sound of the last `FRAME`: `SAMPLE#` samples of 48 kHz, each left then right, 16 bits signed (958 or 959 a picture) |
 | `RUN-TO` | `( cycle -- )` runs the CPU and the CRTC up to a T-state |
 | `KEY-ROWS` | the 16 rows of the keyboard as the AY reads them, 0 bits pressed; `KEYS-UP` releases all |
 | `MEMORY` | the RAM: blocks of 16 KiB, 0-3 the first 64 KiB (the screen), 4-7 the second of the 6128 |
@@ -104,12 +105,24 @@ The bytes give their dots, from the left: mode 2, 8 dots of one bit each, bit 7 
 - Port C (output): bits 3-0 the keyboard row, bit 4 the tape motor, bit 5 the tape output, bits 7-6 the bus of the AY: 00 nothing, 01 read, 10 write, 11 choose a register.
 - A control word with bit 7 set chooses the directions (bit 4 port A, bit 1 port B, bit 3 the high half of port C, bit 0 the low half; 1 input) and clears the three latches; with bit 7 clear it sets or clears one bit of port C.
 
-The AY keeps its 16 registers (with the bits each has); the sound comes in stage 3. Register 14 reads the keyboard row chosen by port C (rows 0-9; rows 10-15 read $FF) when the AY's port A is an input (register 7 bit 6 clear).
+The AY keeps its 16 registers (with the bits each has). Register 14 reads the keyboard row chosen by port C (rows 0-9; rows 10-15 read $FF) when the AY's port A is an input (register 7 bit 6 clear).
+
+## The sound
+
+The AY-3-8912 (`emu/cpc/ay.fs`), after the model of `include/zx-spectrum-audio.fs` of ForthSigma, runs at 1 MHz with a step every 8 µs:
+
+- Tones: each counter goes up by one a step and at its period (R0-R5, 12 bits; 0 counts as 1) goes back to 0 and turns its output over: 1 MHz / (16 × period).
+- Noise: a step of its counter every second step, period R6 (5 bits; 0 counts as 1); then a shift register of 17 bits moves (the bit put in at the top: bit 0 xor bit 3; the output bit 0; it starts at 1).
+- Envelope: 32 steps of R11-R12 steps each (16 bits; 0 counts as 1), the level its step / 2, so a ramp lasts 256 × R11-R12 µs. A write to R13 starts it again: bit 2 up, bit 3 continue, bit 1 alternate, bit 0 hold; shapes 0-7 go once and stay at 0.
+- A channel gives its level (R8-R10 bits 3-0, or the envelope when bit 4 is set) when its tone output or its tone-off bit (R7 bits 0-2) is 1 and its noise output or its noise-off bit (R7 bits 3-5) is 1.
+- Levels 3 dB apart, as `include/zx-ay-levels.fs` of ForthSigma: 0, 260, 367, 519, 733, 1036, 1463, 2067, 2920, 4125, 5826, 8230, 11626, 16422, 23197, 32767.
+- Stereo as the jack: left = (2A + B) / 3, right = (2C + B) / 3. Sample n of 48 kHz is the mean of the steps in it.
 
 ## Tests
 
-- `emu/cpc/tests/run.fs`: 142 checks: the NOPs of 65 instructions and of the interrupts, the times of the interrupts with the CRTC of the firmware (every 52 lines, the clear at the vertical sync, the clear by the Gate Array), the vertical sync in port B, the vertical adjust and MA of the CRTC, bands of colour made by the CPU in the border (OUT every 4 and 7 µs), the dots of modes 0, 1 and 2 and the place of the picture against values worked out by hand (the model of `compare_cpc.py` uses the same formulas as the Forth code for the dots and the address, so it does not check those), the ROMs and the banking, the 8255 and the AY registers, and the three machines with their ROMs: a 464 shows `Ready` and answers `print 67-25` with 42 (typed on the keyboard rows, read back through the font of the ROM); `print himem` gives 42619 on the 664 and the 6128 (AMSDOS took its memory) and 43903 on the 464.
+- `emu/cpc/tests/run.fs`: 153 checks: the NOPs of 65 instructions and of the interrupts, the times of the interrupts with the CRTC of the firmware (every 52 lines, the clear at the vertical sync, the clear by the Gate Array), the vertical sync in port B, the vertical adjust and MA of the CRTC, bands of colour made by the CPU in the border (OUT every 4 and 7 µs), the dots of modes 0, 1 and 2 and the place of the picture against values worked out by hand (the model of `compare_cpc.py` uses the same formulas as the Forth code for the dots and the address, so it does not check those), the sound against values worked out by hand (the number of samples, a tone of 625 Hz, envelope ramps of 25.6 ms, the levels and the stereo, noise), the ROMs and the banking, the 8255 and the AY registers, and the three machines with their ROMs: a 464 shows `Ready` and answers `print 67-25` with 42 (typed on the keyboard rows, read back through the font of the ROM); `print himem` gives 42619 on the 664 and the 6128 (AMSDOS took its memory) and 43903 on the 464.
 - `emu/cpc/tests/compare_cpc.py` (with `cpc_model.py` and `replay.fs`): the CRTC and the Gate Array against a plain Python model that works one microsecond at a time, on random port accesses without the CPU: random screen memory, the CRTC of the firmware with random changes, random writes to the CRTC and the Gate Array, reads of port B and the CRTC, acknowledges; every fourth scenario keeps the CRTC of the firmware and clears the interrupt counter so that it is 30-33 at the vertical sync. Compared: every picture, the T-state of every interrupt, every value read. Seeds 1-3 with 40 scenarios of 4 pictures and seed 7 with 48 of 20: no difference. Each of 25 faults put on purpose into the Forth code (one at a time, by a script outside the repository) is found.
+- `emu/cpc/tests/compare_ay.py` (with `ay_model.py` and `replay_ay.fs`): the sound against a Python model that counts the 1 MHz clock of the AY with the dividers as separate counters, on random writes at random times to all registers (tones from 0 to $FFF, all 16 shapes of the envelope, short and long periods). Every sample is compared. Seeds 1-3 with 24 scenarios of 2 s: no difference. Each of 19 faults put on purpose into `ay.fs` is found.
 - `emu/z80/tests/run.fs` and `public.py`: the Z80 (61 checks; 3 files of SingleStepTests/z80, 3,000 cases, agree after the changes).
 
 ## Decided here
@@ -123,3 +136,4 @@ The documents of the CPC (CPCWiki) could not be read by the tools of this work, 
 - CRTC reads: R12-R17 on type 0, R14-R17 on type 1 (R12 and R13 read 0), the others 0. The status of type 1 reads $FF for now.
 - The picture: a write shows from the next character; black during the syncs of the CRTC (the Gate Array makes its own, shorter syncs for the monitor: not done); the place of the picture on the monitor (14 µs after the start of the horizontal sync, 36 lines after the start of the vertical sync) and the times of the monitor without syncs (68 µs, 320 lines).
 - Type 1 takes R12 and R13 at each line of row 0; MA of the next row at HCC = R1.
+- The sound: the steps of the AY at T-states 32, 64, ... from power on, a write at T-state t after the steps at t or before; the levels (3 dB a step, not measured); the stereo mix ((2A + B) / 3, (2C + B) / 3); a sample is the mean of its steps (no other filter). At power on the AY registers are 0, the tones and the noise counters 0, the shift register 1, the envelope stopped at 0.

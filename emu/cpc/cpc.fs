@@ -1,6 +1,6 @@
 \ Amstrad CPC 464, 664 and 6128: the Z80 of emu/z80 at 4 MHz with the wait states of the Gate Array, the RAM
 \ (64 KiB, 128 KiB on the 6128), the ROMs of emu/cpc/roms, the Gate Array, the CRTC (crtc.fs), the 8255 (PPI),
-\ the registers of the AY-3-8912 and the keyboard. INCLUDE emu/cpc/cpc.fs loads the words into the vocabulary
+\ the AY-3-8912 (ay.fs) and the keyboard. INCLUDE emu/cpc/cpc.fs loads the words into the vocabulary
 \ CPC. CPC-464, CPC-664 or CPC-6128 choose the machine of the next MACHINE-START.
 \
 \ Wait states. The Gate Array holds /WAIT of the Z80 for 3 T-states of every 4, and the Z80 looks at /WAIT in
@@ -167,16 +167,15 @@ CREATE COLOURED 256 CELLS ALLOT VARIABLE COLOURS-OLD
    16 AND IF 0 INT-COUNT ! INT-CLEAR THEN ENDOF
   3 OF MODEL @ 2 = IF 7 AND RAM-CONFIG ! MAP-ALL ELSE DROP THEN ENDOF ENDCASE ;
 
-\ ---- The AY-3-8912: its registers (the sound comes in stage 3)
-CREATE AY-REGS 16 ALLOT VARIABLE AY-CHOSEN
-CREATE AY-MASKS 255 C, 15 C, 255 C, 15 C, 255 C, 15 C, 31 C, 255 C, 31 C, 31 C, 31 C, 255 C, 255 C, 15 C, 255 C, 255 C,
+\ ---- The AY-3-8912 (ay.fs)
+INCLUDE emu/cpc/ay.fs
 CREATE KEY-ROWS 16 ALLOT \ 0 bits: pressed
 : KEYS-UP ( -- ) KEY-ROWS 16 255 FILL ;
 VARIABLE PORT-A VARIABLE PORT-B VARIABLE PORT-C VARIABLE PPI-MODE \ the output latches, the last mode word
 : AY-READ ( -- byte )
  AY-CHOSEN @ DUP 14 = IF DROP 7 AY-REGS + C@ 64 AND IF 14 AY-REGS + C@ ELSE PORT-C @ 15 AND KEY-ROWS + C@ THEN EXIT THEN
  DUP 16 < IF AY-REGS + C@ ELSE DROP 255 THEN ;
-: AY-WRITE ( byte -- ) AY-CHOSEN @ DUP 16 < IF TUCK AY-MASKS + C@ AND SWAP AY-REGS + C! ELSE 2DROP THEN ;
+: AY-WRITE ( byte -- ) AY-CHOSEN @ DUP 16 < IF CYCLES @ AY-STORE ELSE 2DROP THEN ;
 : AY-BUS ( -- ) \ what the AY does with the levels of port C and the latch of port A
  PORT-C @ 6 RSHIFT CASE 2 OF PORT-A @ AY-WRITE ENDOF 3 OF PORT-A @ DUP 16 < IF AY-CHOSEN ! ELSE DROP THEN ENDOF ENDCASE ;
 
@@ -216,10 +215,11 @@ VARIABLE FRAME-END \ the T-state at which the picture now running ends
  ['] CPC-IN PORT-IN-XT ! ['] CPC-OUT PORT-OUT-XT ! ['] ACKNOWLEDGE ACK-XT !
  PALETTE 17 ERASE 0 PEN ! 0 SCREEN-MODE ! 0 NEXT-MODE ! COLOURS-CHANGED PICTURE PICTURE-W PICTURE-H * 20 FILL
  0 BEAM-X ! 0 BEAM-Y ! 0 INT-COUNT ! 2 AFTER-VSYNC ! 0 INT-RAISED !
- AY-REGS 16 ERASE 0 AY-CHOSEN ! KEYS-UP 0 PORT-A ! 0 PORT-B ! 0 PORT-C ! $9B PPI-MODE !
+ AY-POWER KEYS-UP 0 PORT-A ! 0 PORT-B ! 0 PORT-C ! $9B PPI-MODE !
  CRTC-POWER POWER-ON 255 BUS-BYTE ! 0 FRAMES ! FRAME-T FRAME-END ! ;
 : RUN-TO ( cycle -- ) \ the CPU and the CRTC; stops at the end of each horizontal sync, where interrupts come
  BEGIN DUP CYCLES @ > WHILE DUP NEXT-HSYNC-END MIN RUN CYCLES @ CRTC-TO REPEAT DROP ;
-: FRAME ( -- ) FRAME-END @ RUN-TO FRAME-T FRAME-END +! 1 FRAMES +! ;
+: FRAME ( -- ) \ one picture; its sound in SAMPLES
+ AY-SAMPLES-START FRAME-END @ DUP RUN-TO AY-NOW FRAME-T FRAME-END +! 1 FRAMES +! ;
 
 PREVIOUS PREVIOUS DEFINITIONS BASE !

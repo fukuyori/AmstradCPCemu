@@ -2,7 +2,7 @@
 
 アムストラッド CPC 464・664・6128 のエミュレーター。[FORTH/Sigma](https://github.com/fukuyori/ForthSigma)（0.15.2 以降の全部入り）の Forth で書いている。作っている途中で、計画は [docs/PLAN.md](docs/PLAN.md)。[English](README.md)
 
-7段階のうち段階1・2が済んだ：本体が起動して BASIC が動き、画面を描く（窓はまだない）。リポジトリの一番上から：
+7段階のうち段階1〜3が済んだ：本体が起動して BASIC が動き、画面を描き、音を出す（窓はまだない）。リポジトリの一番上から：
 
 ```
 sigma emu/cpc/tests/run.fs
