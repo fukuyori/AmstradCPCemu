@@ -1,0 +1,14 @@
+# AmstradCPCemu
+
+アムストラッド CPC 464・664・6128 のエミュレーター。[FORTH/Sigma](https://github.com/fukuyori/ForthSigma)（0.15.2 以降の全部入り）の Forth で書いている。作っている途中で、計画は [docs/PLAN.md](docs/PLAN.md)。[English](README.md)
+
+7段階のうち段階1が済んだ：本体が起動して BASIC が動く（窓はまだない）。リポジトリの一番上から：
+
+```
+sigma emu/cpc/tests/run.fs
+sigma emu/cpc/tests/boot.fs --6128 200 screen.ppm
+```
+
+本体の説明：[docs/emu/cpc](docs/emu/cpc/README.ja.md)。`emu/z80` の Z80 は ForthSigma（`90aa028`、SG-1000M3emu 経由）から写し、CPC のために小さな追加を2つした：[docs/emu/z80](docs/emu/z80/README.ja.md)。
+
+Amstrad の ROM（OS、BASIC、AMSDOS）は、エミュレーターで使うことについての Amstrad の許可により同梱している：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。ゲームは含めない。MIT License（ROM には及ばない）。
