@@ -10,8 +10,8 @@ ALSO CPC
 CREATE HELD-ROMS 7 16384 * ALLOT \ the ROMs, in the order of ROM-FILE
 : ROMS-HOLD ( -- ) 7 0 DO I HELD-ROMS I 16384 * + ROM-READ LOOP ;
 : ROM-HELD ( i host -- ) SWAP 16384 * HELD-ROMS + SWAP 16384 MOVE ;
-: CPC-MAIN ( -- ) \ the executable starts here (these words go into FORTH): no argument shows the usage
- 1 ARG NIP 0= IF USAGE EXIT THEN PLAY-ARGUMENT ;
+: CPC-MAIN ( -- ) \ the executable starts here (these words go into FORTH): no argument starts BASIC
+ PLAY-ARGUMENT ;
 : NAME-USAGE ( c-addr u -- ) USAGE-NAME-SET ; \ the usage shows the executable's name
 ROMS-HOLD ' ROM-HELD IS ROM-GET
 PREVIOUS

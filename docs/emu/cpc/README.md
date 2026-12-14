@@ -84,7 +84,7 @@ The function keys f0-f9 of the CPC are not on the PC. Gamepads: the first is joy
 
 The window shows `PICTURE` with each line twice (768 by 544), as large as fits with its shape. The sound goes to the sound device at 48 kHz in stereo, and the device sets the speed (19.968 ms a picture); without a device the machine keeps to the clock, silent. A slow computer shows at least every third picture.
 
-As a library: `INCLUDE emu/cpc/play.fs` then `ALSO CPC S" game.dsk" CPC-PLAY`.
+As a library: `: NO-PLAY-START ;` then `INCLUDE emu/cpc/play.fs` and `ALSO CPC S" game.dsk" CPC-PLAY` (without NO-PLAY-START, loading play.fs starts the player, with BASIC when there is no argument).
 
 `emu/cpc/tests/try.fs` runs a file without a window or sound and reports every 250 pictures (the PC, the dots changed, the lowest and highest sample, the tape motor), with the same options and typing; from picture 1500 it holds SPACE and fire 1 now and then to get past a title:
 
@@ -92,7 +92,7 @@ As a library: `INCLUDE emu/cpc/play.fs` then `ALSO CPC S" game.dsk" CPC-PLAY`.
 sigma emu/cpc/tests/try.fs [options] FILE [pictures [picture.ppm]]
 ```
 
-`scripts/build-exe.fs` makes a stand-alone executable of the player with SAVESYS: `dist/cpc` (`dist/cpc.exe` on Windows), or FILE. It takes the same options and files as `play.fs`, and its usage shows its own name. The seven ROMs are kept inside it, so it runs with no other file: `ROM-GET` in `cpc.fs` is deferred: it reads the files of `emu/cpc/roms`, and in the executable it takes the ROMs from memory. It runs only on the same operating system and CPU as the sigma that made it.
+`scripts/build-exe.fs` makes a stand-alone executable of the player with SAVESYS: `dist/cpc` (`dist/cpc.exe` on Windows), or FILE. It takes the same options and files as `play.fs`, and its usage (`--help`) shows its own name; with no argument it starts BASIC. The seven ROMs are kept inside it, so it runs with no other file: `ROM-GET` in `cpc.fs` is deferred: it reads the files of `emu/cpc/roms`, and in the executable it takes the ROMs from memory. It runs only on the same operating system and CPU as the sigma that made it.
 
 ```
 sigma scripts/build-exe.fs [FILE]
@@ -216,6 +216,8 @@ No games are in the repository. 14 games of the user's were run without a window
 
 - discs (11): Advanced Pinball Simulator, Afterburner, Alien 8, Alien Highway, Arkanoid (es), Blade Warrior, Climbit, Lode Runner (fr crack), Prince of Persia (and an fr crack), R-Type;
 - tapes (3): Aryan (2022), Galactic Tomb (2018), Zollowers (2022). They load at the real speed, in 2-4 minutes of the machine.
+
+In the window on a Mac (by the user): Alien 8 with joystick chosen (2, then 0) moves with the gamepad and sounds when it starts and as the man walks (it is silent on its title); Zollowers loads with F9 and starts with 1; in BASIC `joy(0)` follows the gamepad and `sound 1`, `2` and `4` sound left, centre and right. A tape's title picture may show while the rest still loads: wait until the border stops changing (Zollowers: about 3 min 40 s at the real speed, about 1 min with F9). Some games use the joystick only when it is chosen on their title. Climbit did not move with the gamepad: it was not looked into.
 
 Cartridge files (.bin for the GX4000 and the Plus, .rom for Dandanator) are not supported: in a .zip they give "not loaded: the ZIP file must hold exactly one .dsk, .cdt or .sna file".
 

@@ -84,7 +84,7 @@ CPC のファンクションキー f0〜f9 は PC にない。ゲームパッド
 
 窓は `PICTURE` の各行を2回ずつ（768×544）、形を保って入るだけ大きく映す。音は 48 kHz ステレオで音の装置へ送り、装置が速さを決める（1画面 19.968 ms）。装置がなければ時計に合わせて音なしで動く。遅いコンピューターでも3画面に1つ以上は映す。
 
-ライブラリーとして：`INCLUDE emu/cpc/play.fs` の後 `ALSO CPC S" game.dsk" CPC-PLAY`。
+ライブラリーとして：`: NO-PLAY-START ;` の後 `INCLUDE emu/cpc/play.fs`、そして `ALSO CPC S" game.dsk" CPC-PLAY`（NO-PLAY-START がないと、play.fs を読んだ時に遊ぶ所が始まる。引数がなければ BASIC）。
 
 `emu/cpc/tests/try.fs` は窓も音もなしでファイルを動かし、250画面ごとに報告する（PC、変わったドットの数、一番低い標本と高い標本、テープのモーター）。オプションと打つものは play.fs と同じ。1500画面目からは、タイトルを抜けるために時々 SPACE とボタン1を押す：
 
@@ -92,7 +92,7 @@ CPC のファンクションキー f0〜f9 は PC にない。ゲームパッド
 sigma emu/cpc/tests/try.fs [オプション] FILE [画面の数 [picture.ppm]]
 ```
 
-`scripts/build-exe.fs` は SAVESYS で遊ぶ所の単独の実行ファイルを作る：`dist/cpc`（Windows では `dist/cpc.exe`）、または FILE。オプションとファイルは `play.fs` と同じで、使い方の表示には実行ファイル自身の名前が出る。7つの ROM を中に持つので、ほかのファイルなしで動く：`cpc.fs` の `ROM-GET` は DEFER で、ふだんは `emu/cpc/roms` のファイルを読み、実行ファイルではメモリーから取る。動くのは、作った sigma と同じ OS と CPU の上だけ。
+`scripts/build-exe.fs` は SAVESYS で遊ぶ所の単独の実行ファイルを作る：`dist/cpc`（Windows では `dist/cpc.exe`）、または FILE。オプションとファイルは `play.fs` と同じで、使い方の表示（`--help`）には実行ファイル自身の名前が出る。引数がなければ BASIC で始まる。7つの ROM を中に持つので、ほかのファイルなしで動く：`cpc.fs` の `ROM-GET` は DEFER で、ふだんは `emu/cpc/roms` のファイルを読み、実行ファイルではメモリーから取る。動くのは、作った sigma と同じ OS と CPU の上だけ。
 
 ```
 sigma scripts/build-exe.fs [FILE]
@@ -216,6 +216,8 @@ AY-3-8912（`emu/cpc/ay.fs`）は ForthSigma の `include/zx-spectrum-audio.fs` 
 
 - ディスク（11本）：Advanced Pinball Simulator、Afterburner、Alien 8、Alien Highway、Arkanoid（es）、Blade Warrior、Climbit、Lode Runner（fr のクラック版）、Prince of Persia（と fr のクラック版）、R-Type。
 - テープ（3本）：Aryan（2022）、Galactic Tomb（2018）、Zollowers（2022）。本物の速さで、本体の時間で2〜4分かけて読む。
+
+Mac の窓で（利用者が）：Alien 8 はジョイスティックを選ぶと（2、次に 0）ゲームパッドで動き、始めた時と人が歩く時に音が鳴る（タイトルでは鳴らない）。Zollowers は F9 で読み、1 で始まる。BASIC で `joy(0)` がゲームパッドに従い、`sound 1`・`2`・`4` が左・真ん中・右で鳴る。テープのタイトルの絵は、残りを読んでいる間から出ることがある：縁の色が変わらなくなるまで待つ（Zollowers は本物の速さで約3分40秒、F9 で約1分）。ジョイスティックは、タイトルで選んだ時だけ使うゲームがある。Climbit はゲームパッドで動かなかった（調べていない）。
 
 カートリッジのファイル（GX4000 と Plus の .bin、Dandanator の .rom）は読めない：.zip に入っていると「not loaded: the ZIP file must hold exactly one .dsk, .cdt or .sna file」になる。
 
