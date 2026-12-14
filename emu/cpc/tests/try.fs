@@ -10,13 +10,13 @@ INCLUDE emu/cpc/play.fs
 ALSO AUDIO ALSO EXTENSION ALSO GRAPHICS ALSO Z80 ALSO CPC DEFINITIONS DECIMAL
 PICTURE-W PICTURE-H * CONSTANT DOTS
 CREATE BEFORE DOTS ALLOT VARIABLE LOW VARIABLE HIGH
-: CHANGED ( -- n ) 0 DOTS 0 DO PICTURE I + C@ BEFORE I + C@ <> - LOOP PICTURE BEFORE DOTS MOVE ;
+: DOTS-CHANGED ( -- n ) 0 DOTS 0 DO PICTURE I + C@ BEFORE I + C@ <> - LOOP PICTURE BEFORE DOTS MOVE ;
 : SIGNED16 ( u -- n ) $FFFF AND DUP $8000 AND IF $10000 - THEN ;
 : SAMPLED ( -- ) \ the samples of this picture, left and right
  SAMPLE# @ 2* 0 ?DO SAMPLES I 2* + W@ SIGNED16 DUP LOW @ MIN LOW ! HIGH @ MAX HIGH ! LOOP ;
 : .HEX ( n -- ) BASE @ >R HEX 0 <# # # # # #> TYPE R> BASE ! ;
 : REPORT ( picture -- )
- ." picture " 5 .R ."   PC " R.PC @ .HEX ."   dots changed " CHANGED 6 .R ."   samples " LOW @ 6 .R HIGH @ 6 .R
+ ." picture " 5 .R ."   PC " R.PC @ .HEX ."   dots changed " DOTS-CHANGED 6 .R ."   samples " LOW @ 6 .R HIGH @ 6 .R
  MOTOR @ IF ."   tape motor on" THEN CR 32767 LOW ! -32768 HIGH ! ;
 CREATE PPM PICTURE-W 3 * ALLOT
 : PICTURE-PPM ( c-addr u -- )

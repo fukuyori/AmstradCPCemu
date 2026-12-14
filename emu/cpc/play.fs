@@ -281,8 +281,11 @@ VARIABLE PICTURES-RUN VARIABLE PICTURES-SHOWN VARIABLE TIMES-LATE VARIABLE CLOCK
  SHORT-READ OF ." the file could not be read whole" ENDOF
  BAD-SETTING OF ." invalid option or setting; use --help" ENDOF
  DUP -1024 -511 WITHIN IF ." cannot read a file, " THEN DUP ." error " . ENDCASE ;
+CREATE USAGE-NAME 64 ALLOT \ the command, for the usage
+: USAGE-NAME-SET ( c-addr u -- ) 63 MIN USAGE-NAME PLACE ;
+S" sigma emu/cpc/play.fs" USAGE-NAME-SET
 : USAGE ( -- )
- ." Usage: sigma emu/cpc/play.fs [--464 | --664 | --6128] [--crtc 0 | --crtc 1] [--no-run] [FILE ...]" CR
+ ." Usage: " USAGE-NAME COUNT TYPE ."  [--464 | --664 | --6128] [--crtc 0 | --crtc 1] [--no-run] [FILE ...]" CR
  ." FILE: .dsk (drive A), .cdt (tape), .sna (snapshot), or a ZIP with one of them; F6 takes the next FILE." CR
  ." The 6128 and CRTC type 1 at first. The command that loads a disc or a tape is typed, unless --no-run." CR
  ." Keys where they are on a Japanese keyboard; F1 = ESC of the CPC, left Alt = COPY, right Alt = ENTER." CR
