@@ -6,6 +6,8 @@
 - 部品は SG-1000M3emu（`/Users/fuk/source/forth/SG-1000M3emu`）から写す。ForthSigma（`/Users/fuk/source/zig/ForthSigma/`）は仕様の確認と参照にだけ読み、中は変えない。ほかのエミュレーターのソースは読まない。
 - origin は https://github.com/fukuyori/AmstradCPCemu.git。
 - ROM：`emu/cpc/roms` に7つ（CPCWiki の ROM List のもの、利用者が `roms/` に落としたものと SHA256 を照らし合わせた）。`roms/` は `.gitignore` 済み（利用者のゲームと元の ROM の置き場所）。
+- tque のタスクのファイルは直接開かない。`tque` のコマンドだけを使う。
+- 30分を超えそうな作業は、先に子タスクに分ける。並べて進められるタスクには [P] を付け、サブエージェントに任せる。
 - 資料：CPCWiki はこの作業の道具では読めない（直接は 403、web-fetch も 403、Wayback の写しを取るのは許可されなかった）。必要なページは利用者に貼ってもらう（ROM List はそうした）。cpctech と grimware のサイトはもうない。
 
 ## 今
@@ -37,3 +39,10 @@
   - 作る途中で見つけた誤り：`POLL` の局所変数 `fast` が変数 `FAST` を隠していた（名前は大文字小文字を区別しない）。F6 で読めなかった時に CATCH の後にスタックが残った。止めている間も打つのが進んだ（画面が動いた時だけ進むようにした）。打つ待ち行列が64で足りなかった（256）。音が尽きた時に目標まで詰めてから画面の音を足していたので、次の画面で待っていた（目標から画面の音を引いた分だけ詰める）。
   - 名前の衝突：`AT`・`DIRECTORY`・`ONCE`（既にある）を避けて `KEY-AT`・`DIRECTORY-AT`・`NOT-TWICE`。
   - codex レビュー（`.work/2105/review`）：指摘なし。
+- 段階7（2106）：進めている途中。
+  - ゲーム：利用者の `roms/` の14本（リポジトリには入れない）を `emu/cpc/tests/try.fs` で窓なしで3000画面（テープは30000画面）、6128・型1 で動かし、自動で打つコマンドでどれもタイトルかゲームの画面まで進む。ディスク11本：Advanced Pinball Simulator、Afterburner、Alien 8、Alien Highway、Arkanoid（es）、Blade Warrior、Climbit、Lode Runner（fr のクラック版）、Prince of Persia（と fr のクラック版）、R-Type。テープ3本：Aryan（2022）、Galactic Tomb（2018）、Zollowers（2022）。本物の速さで、本体の時間で2〜4分かけて読む。カートリッジ（GX4000・Plus の .bin、Dandanator の .rom）は読めない（「not loaded: the ZIP file must hold exactly one .dsk, .cdt or .sna file」）。
+  - 実行ファイル（`2559d0f`）：`sigma scripts/build-exe.fs [FILE]` が SAVESYS で `dist/cpc`（Windows では `dist/cpc.exe`）を作る。7つの ROM を中に持つ（`cpc.fs` の `ROM-GET` は DEFER で、ふだんはファイル、実行ファイルではメモリーから）ので、ほかのファイルなしで動く。使い方の表示は実行ファイルの名前。
+  - 速さ（`95d5dca`）：`sigma emu/cpc/bench/speed.fs [オプション] FILE` が2000画面の後、600画面（実機の12秒）を窓なし・音の計算ありで測る。実機の1画面は 19.968 ms。M5 で14本：1画面 3.86〜4.94 ms（Pinball 3.86、Afterburner 4.09、Climbit 4.57、Alien 8 4.75、R-Type 4.86、テープを読む間の Aryan 4.86、Zollowers 4.94）。直す前はテープを読む間 7.7〜10.6 ms（Aryan 10.55、Zollowers 9.09、Galactic Tomb 7.73）だった。縁の色（ペン 16）を書くたびに色の表 `COLOURED`（256バイト × 8ドット）を作り直していたが、縁はその表を使わず、テープを読むプログラムは辺ごとに縁を変える。今は縁に書いても表はそのまま。i7 と Ryzen はまだ測っていない。
+  - CRTC の型1 の状態レジスター（まだ commit していない）：Amstrad Diagnostics v1.3（Noel Llopis、MIT、https://github.com/llopis/amstrad-diagnostics。`.work` から使い、同梱しない）が、状態が $FF を読むので型1 を型2 と言った。ビット5 = 縦の縁を作った。これで CRTC は 01（型1）と 00（型0）。6128 のディスク版で下の RAM、上の RAM、下の ROM、上の ROM が PASSED、ROM は OS 6128 EN、6128 BASIC EN、AMSDOS。464（テープ、本物の速さで読む）で下の RAM と ROM が PASSED、上の RAM は NOT AVAILABLE（正しい）。`run.fs` 271件（状態の3件を足した）。`compare_cpc.py` は状態のポートも読み、種1〜3・7 で違い0、状態にわざと入れた誤りは見つかる。
+  - 試験プログラム：Arnold の試験（Kevin Thacker）はサイトがなくなり落とせない。Z80 XCF Flavor（GPL-3）は作ったファイルがない。WinAPE の plustest（Richard Wilson、ライセンスの記載なし）は利用者の許可を得て `.work` だけで使う（`.work/2106/plustest`、画面は `out/`）。命令の時刻（試験5）は全部正しい。割り込みの待ち（試験9）は IM 0 の4つのほか正しい（ディスクが Plus の値 13 を待つ古い版で、新しいソースは普通の CPC で 2 を待つ。エミュレーターは 2）。試験2 で止まった：R0 を HCC より下に書くと `NEXT-HSYNC-END` が今より前の時刻を返し `RUN-TO` が回り続けた。255 を通って数えるように直した（`run.fs` 271件、まだ commit していない）。モニターのこと（水平同期への追従が即時、1画面に2回の垂直同期でどちらでも画面の上に戻る）は本物と違いうるが作っていない。
+  - 子タスク：2247 ゲーム14本を窓なしで確かめる（済み）、2248 SAVESYS の実行ファイル（済み）、2249 M5 の速さと縁の色の高速化（済み）、2250 CRTC 型1 の状態レジスター（済み、まだ commit していない）、2251 [P] WinAPE plustest（済み）、2252 i7・Ryzen で速さを測る（利用者がゲームの zip 4つをその機械に置くのを待っている。セッション AmstradI7 と CPCRayzen に頼んだ）、2253 codex レビューとコミット、2254 利用者が実際のゲームで確かめる、2255 [P] 文書（済み）、2259 plustest 試験2 で止まる誤りを直す（済み、まだ commit していない）。

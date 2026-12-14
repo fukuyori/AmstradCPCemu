@@ -2,8 +2,8 @@
 """Compares the CRTC and the Gate Array of emu/cpc (through replay.fs) with cpc_model.py on random port accesses.
 From the repository root: python3 emu/cpc/tests/compare_cpc.py SIGMA [seed [scenarios [frames]]]
 Each scenario: random screen memory, the CRTC of the firmware with random changes, then random writes to the CRTC
-and the Gate Array (pens, colours, modes, the clear of the interrupt), reads of port B and of the CRTC, and
-acknowledges, some of them close together in the same line. Every fourth scenario is quiet: the CRTC of the
+and the Gate Array (pens, colours, modes, the clear of the interrupt), reads of port B and of the CRTC (its
+registers and the status of type 1), and acknowledges, some of them close together in the same line. Every fourth scenario is quiet: the CRTC of the
 firmware, and clears of the interrupt counter that leave it at 30-33 when the vertical sync comes. Compared: every picture (at each multiple of
 FRAME-T), every interrupt raised (its T-state) and every value read. Exit code 1 when anything differs."""
 import random, subprocess, sys, tempfile
@@ -83,7 +83,7 @@ def scenario(rng, frames, changes=True):
             events.append((t, 'i', 0xF500))
         elif k < 0.9:
             events.append((t, 'o', 0xBC00, rng.randrange(20))); t += rng.randrange(4, 16)
-            events.append((t, 'i', 0xBF00))
+            events.append((t, 'i', rng.choice([0xBF00, 0xBE00])))
         else:
             events.append((t, 'a'))
     return crtc_type, memory, events, end

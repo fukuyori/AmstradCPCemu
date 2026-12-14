@@ -189,8 +189,9 @@ class Machine:
         value = 255
         if not port & 0x4000:
             f = (port >> 8) & 3
-            if f == 2:
-                value &= 255
+            if f == 2:  # the status of type 1: bit 5 in the vertical border; type 0 none
+                if self.type == 1:
+                    value &= 0x20 if self.vcc >= self.r[6] or self.adjust else 0
             elif f == 3:
                 s = self.selected
                 v = 0

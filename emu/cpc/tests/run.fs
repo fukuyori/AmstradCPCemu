@@ -126,7 +126,17 @@ VARIABLE RAISED-AT
  7 256 * CRTC-TO MA-ROW @ $3000 S" MA in row 0" CHECK 8 256 * CRTC-TO MA-ROW @ $3000 40 + S" MA in row 1" CHECK
  VCC @ 1 S" VCC in row 1" CHECK VLC @ 0 S" VLC in row 1" CHECK
  \ The picture ends after row 38: line 312 is row 0 again with MA from R12 R13
- 312 256 * CRTC-TO VCC @ 0 S" new picture" CHECK MA-ROW @ $3000 S" MA of the new picture" CHECK ;
+ 312 256 * CRTC-TO VCC @ 0 S" new picture" CHECK MA-ROW @ $3000 S" MA of the new picture" CHECK
+ \ The status of type 1: bit 5 in the vertical border (rows 25-38 here, lines 200-311), 0 in the picture; type 0 $FF
+ FRESH FIRMWARE-CRTC CRTC-POWER FIRMWARE-CRTC 0 CRTC-AT ! NEW-FRAME
+ 100 256 * CRTC-TO CRTC-STATUS 0 S" type 1 status in the picture" CHECK
+ 210 256 * CRTC-TO CRTC-STATUS $20 S" type 1 status in the border" CHECK
+ 0 CRTC-KIND ! CRTC-STATUS $FF S" type 0 status" CHECK 1 CRTC-KIND !
+ \ R0 set below HCC (plustest test 2): HCC counts on through 255 to R0 = 63; the sync at R2 = 46 comes first,
+ \ (46 - 125) mod 256 = 177 characters on, and lasts 14
+ FRESH FIRMWARE-CRTC 125 HCC ! 0 HSYNC-LEFT ! NEXT-HSYNC-END CRTC-AT @ - 177 14 + 4 * S" next sync end, HCC past R0" CHECK
+ \ R2 past R0: no sync in this line, and the next line has none either; the bound is the end of this line
+ 70 2 CRTC! 10 HCC ! NEXT-HSYNC-END CRTC-AT @ - 63 10 - 1+ 4 * S" next sync end, R2 past R0" CHECK ;
 
 \ ---- The picture with the CPU: a loop that changes the border colour, OUT (C),A (4 NOPs), OUT (C),E (4 NOPs),
 \ JR (3 NOPs), makes bands of 4 and 7 characters (64 and 112 dots) on the lines of the border.

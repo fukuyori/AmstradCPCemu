@@ -2,7 +2,7 @@
 
 An emulator of the Amstrad CPC 464, 664 and 6128, written in Forth for [FORTH/Sigma](https://github.com/fukuyori/ForthSigma) (0.15.2 or later, the full version). Work in progress: the plan is [docs/PLAN.md](docs/PLAN.md) (in Japanese). [日本語](README.ja.md)
 
-Stages 1-6 of 7 are done: the machine starts and runs BASIC, draws its picture, makes its sound, loads tapes, snapshots and ZIP files, AMSDOS reads and writes discs, and it plays in a window with sound, keys and gamepads. From the repository root:
+Stages 1-6 of 7 are done: the machine starts and runs BASIC, draws its picture, makes its sound, loads tapes, snapshots and ZIP files, AMSDOS reads and writes discs, and it plays in a window with sound, keys and gamepads. Stage 7 (checks and documents) is under way: 14 games reach their title or game screen, and a picture takes 3.9-4.9 ms on an Apple M5 (a real one lasts 20 ms). From the repository root:
 
 ```
 sigma emu/cpc/play.fs game.dsk
@@ -10,6 +10,7 @@ sigma emu/cpc/play.fs --464 game.cdt
 sigma emu/cpc/tests/run.fs
 sigma emu/cpc/tests/run-play.fs
 sigma emu/cpc/tests/boot.fs --6128 200 screen.ppm
+sigma emu/cpc/bench/speed.fs game.dsk
 ```
 
 To make a stand-alone executable with SAVESYS, run the commands below. The result is `dist/cpc` (`dist/cpc.exe` on Windows). The seven ROMs are inside it, so it needs no other file. It runs only on the same operating system and CPU as the sigma that made it.

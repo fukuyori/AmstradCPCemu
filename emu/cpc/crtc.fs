@@ -14,7 +14,7 @@
 \ The type (CRTC-TYPE, 1 or 0) is taken at power on. Type 1 takes R12 and R13 again at the start of each line of
 \ row 0 (so that a change shows from the next line); type 0 only at the start of the picture. On type 0, R8 bits
 \ 5-4 = 11 turn the picture off (border); its other values of those bits (the skew) are not done. The status
-\ register of type 1 is not done (reads $FF).
+\ register of type 1 has bit 5 (vertical blanking) only: the light pen bit 6 stays 0; on type 0 it reads $FF.
 
 VARIABLE CRTC-TYPE 1 CRTC-TYPE ! \ the type of the next power on
 VARIABLE CRTC-KIND \ the type of the machine running
@@ -65,10 +65,14 @@ DEFER DRAW ( -- ) \ the character at CRTC-AT, before the counters go on (the Gat
  0 CR@ = IF NEW-LINE ELSE 1 HCC +! 255 HCC @ AND HCC ! THEN ;
 : CRTC-TO ( cycle -- ) \ all the characters that start before the T-state
  BEGIN DUP CRTC-AT @ > WHILE CHARACTER REPEAT DROP ;
-: NEXT-HSYNC-END ( -- cycle ) \ when the horizontal sync ends next, if no register changes; at most a line on
+: NEXT-HSYNC-END ( -- cycle ) \ when the horizontal sync ends next, if no register changes. A sync running
+\ now may end some lines on (its width can pass R0 + 1); with none to come, the end of this line.
+\ HCC counts on to R0 (through 255 and 0 when R0 was set below it), so the distances are taken modulo 256.
  HSYNC-LEFT @ ?DUP IF 4 * CRTC-AT @ + EXIT THEN
- HSYNC-WIDTH 0= 2 CR@ 0 CR@ > OR IF 0 CR@ 1+ 4 * CRTC-AT @ + EXIT THEN
- 2 CR@ HCC @ - DUP 0< IF 0 CR@ 1+ + THEN HSYNC-WIDTH + 4 * CRTC-AT @ + ;
+ 0 CR@ HCC @ - 255 AND 1+ { line } \ characters to the end of this line
+ HSYNC-WIDTH 0= IF line 4 * CRTC-AT @ + EXIT THEN
+ 2 CR@ HCC @ - 255 AND DUP line < IF HSYNC-WIDTH + 4 * CRTC-AT @ + EXIT THEN DROP \ in this line
+ 2 CR@ 0 CR@ > IF line ELSE line 2 CR@ + HSYNC-WIDTH + THEN 4 * CRTC-AT @ + ; \ in the next line, or none in it
 
 : CRTC-SELECT ( byte -- ) 31 AND CRTC-SELECTED ! ;
 : CRTC-WRITE ( byte -- ) CRTC-SELECTED @ DUP 16 < IF TUCK CRTC-MASKS + C@ AND SWAP CRTC-REGS + C! ELSE 2DROP THEN ;
@@ -76,7 +80,8 @@ DEFER DRAW ( -- ) \ the character at CRTC-AT, before the counters go on (the Gat
 : CRTC-READ ( -- byte )
  CRTC-SELECTED @ DUP 12 < OVER 17 > OR IF DROP 0 EXIT THEN
  DUP 14 < CRTC-KIND @ 1 = AND IF DROP 0 EXIT THEN CRTC-REGS + C@ ;
-: CRTC-STATUS ( -- byte ) 255 ; \ type 1 has a status register: stage 2
+: CRTC-STATUS ( -- byte ) \ type 1: bit 5 in the vertical border (VCC >= R6, or the vertical adjust); type 0: $FF
+ CRTC-KIND @ 0= IF 255 EXIT THEN VCC @ 6 CR@ < 0= ADJUST @ OR $20 AND ;
 
 \ At power on the registers are 0 and the counters start a new picture at T-state 0 (the firmware sets them).
 : CRTC-POWER ( -- )
