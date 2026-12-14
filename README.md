@@ -2,7 +2,7 @@
 
 An emulator of the Amstrad CPC 464, 664 and 6128, written in Forth for [FORTH/Sigma](https://github.com/fukuyori/ForthSigma) (0.15.2 or later, the full version). Work in progress: the plan is [docs/PLAN.md](docs/PLAN.md) (in Japanese). [日本語](README.ja.md)
 
-Stage 1 of 7 is done: the machine starts and runs BASIC (no window yet). From the repository root:
+Stages 1 and 2 of 7 are done: the machine starts and runs BASIC, and draws its picture (no window yet). From the repository root:
 
 ```
 sigma emu/cpc/tests/run.fs

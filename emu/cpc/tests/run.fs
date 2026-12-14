@@ -128,6 +128,40 @@ VARIABLE RAISED-AT
  \ The picture ends after row 38: line 312 is row 0 again with MA from R12 R13
  312 256 * CRTC-TO VCC @ 0 S" new picture" CHECK MA-ROW @ $3000 S" MA of the new picture" CHECK ;
 
+\ ---- The picture with the CPU: a loop that changes the border colour, OUT (C),A (4 NOPs), OUT (C),E (4 NOPs),
+\ JR (3 NOPs), makes bands of 4 and 7 characters (64 and 112 dots) on the lines of the border.
+: PICTURES ( n -- ) 0 ?DO FRAME LOOP ;
+CREATE CHANGES 64 CELLS ALLOT VARIABLE CHANGES#
+: RUN-LENGTHS ( line -- n1 n2 ) \ the lengths of the 2nd and 3rd runs of one colour in the line
+ PICTURE-W * PICTURE + { at } 0 CHANGES# !
+ PICTURE-W 1 DO at I + C@ at I 1- + C@ <> CHANGES# @ 64 < AND IF I CHANGES CHANGES# @ CELLS + ! 1 CHANGES# +! THEN LOOP
+ CHANGES CELL+ @ CHANGES @ - CHANGES 2 CELLS + @ CHANGES CELL+ @ - ;
+: TEST-RASTER ( -- )
+ FRESH FIRMWARE-CRTC $10 $7F00 OUT-NOW
+ $F3 $01 $10 $7F $3E $54 $1E $4B $ED $79 $ED $59 $18 $FA 14 BYTES \ DI LD BC,7F10 LD A,54 LD E,4B OUT (C),A OUT (C),E JR
+ 3 PICTURES 10 RUN-LENGTHS 2DUP 64 112 D= >R 112 64 D= R> OR TRUE S" bands of 4 and 7 us" CHECK ;
+
+\ ---- The dots of the modes, against values worked out by hand from the layout of the bytes (not from PEN-OF):
+\ pen n in colour n, the border in colour 31; bytes at $0000-$0002 (row 0, line 0) and $0800 (line 1); the CPU halts.
+VARIABLE TOP VARIABLE LEFT
+: FIND-PICTURE ( -- ) \ the first dot that is not border
+ PICTURE-W PICTURE-H * 0 DO PICTURE I + C@ 31 <> IF I PICTURE-W /MOD TOP ! LEFT ! LEAVE THEN LOOP ;
+: DOT ( line x -- colour ) SWAP TOP @ + PICTURE-W * SWAP LEFT @ + + PICTURE + C@ ;
+: MODE-PICTURE ( b0 b1 b2 b800 mode -- )
+ FRESH FIRMWARE-CRTC $80 OR GA-WRITE 16 0 DO I GA-WRITE I $40 OR GA-WRITE LOOP 16 GA-WRITE $5F GA-WRITE
+ $0800 WRITE 2 WRITE 1 WRITE 0 WRITE $F3 $76 2 BYTES 3 PICTURES FIND-PICTURE ;
+: TEST-MODES ( -- )
+ $80 $0A $20 $45 0 MODE-PICTURE
+ 0 0 DOT 1 S" mode 0: $80 gives pen 1" CHECK 0 3 DOT 1 S" mode 0: 4 dots wide" CHECK 0 4 DOT 0 S" mode 0: then pen 0" CHECK
+ 0 8 DOT 10 S" mode 0: $0A gives pen 10" CHECK 0 16 DOT 4 S" mode 0: $20 gives pen 4" CHECK
+ 1 4 DOT 11 S" mode 0: $45 on line 1 gives pen 11 second" CHECK 1 0 DOT 0 S" mode 0: and pen 0 first" CHECK
+ $88 $21 0 0 1 MODE-PICTURE
+ 0 0 DOT 3 S" mode 1: $88 gives pen 3" CHECK 0 1 DOT 3 S" mode 1: 2 dots wide" CHECK 0 2 DOT 0 S" mode 1: then pen 0" CHECK
+ 0 12 DOT 1 S" mode 1: $21, third dot pen 1" CHECK 0 14 DOT 2 S" mode 1: fourth dot pen 2" CHECK
+ $81 0 0 0 2 MODE-PICTURE
+ 0 0 DOT 1 S" mode 2: bit 7 first" CHECK 0 1 DOT 0 S" mode 2: one dot wide" CHECK 0 7 DOT 1 S" mode 2: bit 0 last" CHECK
+ TOP @ 36 S" the picture starts 36 lines down" CHECK LEFT @ 64 S" and 4 characters in" CHECK ;
+
 \ ---- Memory and ROMs
 : TEST-MEMORY ( -- )
  CPC-464 MACHINE-START 0 READ OS-ROM C@ S" lower ROM at 0" CHECK $C000 READ BASIC-ROM C@ S" BASIC at C000" CHECK
@@ -170,7 +204,6 @@ VARIABLE RAISED-AT
  8 0 DO DROP LOOP 0 ;
 : SCREEN-HAS? ( c-addr u -- flag ) \ somewhere on a line
  { a u } 25 0 DO 41 u - 0 DO TRUE u 0 DO J I + K SCREEN-CHAR a I + C@ = AND LOOP IF UNLOOP UNLOOP TRUE EXIT THEN LOOP LOOP FALSE ;
-: PICTURES ( n -- ) 0 ?DO FRAME LOOP ;
 : PRESS ( row bit -- ) 1 SWAP LSHIFT INVERT SWAP KEY-ROWS + C! 3 PICTURES KEYS-UP 3 PICTURES ;
 : TEST-TYPING ( -- )
  CPC-464 MACHINE-START 150 PICTURES S" Ready" SCREEN-HAS? TRUE S" Ready" CHECK
@@ -186,6 +219,6 @@ VARIABLE RAISED-AT
  CPC-664 MACHINE-START 200 PICTURES PRINT-HIMEM S" 42619" SCREEN-HAS? TRUE S" 664 HIMEM" CHECK
  CPC-464 MACHINE-START 150 PICTURES PRINT-HIMEM S" 43903" SCREEN-HAS? TRUE S" 464 HIMEM" CHECK ;
 
-TEST-NOPS TEST-INTERRUPTS TEST-CRTC TEST-MEMORY TEST-PPI TEST-TYPING TEST-AMSDOS DEPTH 0 S" data stack" CHECK
+TEST-NOPS TEST-INTERRUPTS TEST-CRTC TEST-RASTER TEST-MODES TEST-MEMORY TEST-PPI TEST-TYPING TEST-AMSDOS DEPTH 0 S" data stack" CHECK
 CHECKS @ . ." checks, " FAILURES @ . ." failures" CR
 FAILURES @ [IF] -4599 THROW [THEN] BYE

@@ -2,7 +2,7 @@
 
 The Amstrad CPC: the [Z80](../z80/README.md) at 4 MHz with the wait states of the Gate Array, 64 KiB of RAM (128 KiB on the 6128), the ROMs of Amstrad, the Gate Array, the CRTC (6845), the 8255 and the keyboard. The plan is [PLAN.md](../../PLAN.md) (in Japanese). [日本語](README.ja.md)
 
-Stage 1 of the plan is done: the machine runs, BASIC starts and reads the keyboard. The picture line by line (stage 2), the sound (3), tapes and snapshots (4), discs (5) and the window (6) come later.
+Stages 1 and 2 of the plan are done: the machine runs, BASIC starts and reads the keyboard, and the picture is drawn character by character as the monitor shows it. The sound (stage 3), tapes and snapshots (4), discs (5) and the window (6) come later.
 
 ## Use
 
@@ -24,11 +24,12 @@ CPC-6128 MACHINE-START        \ or CPC-464, CPC-664
 | `RUN-TO` | `( cycle -- )` runs the CPU and the CRTC up to a T-state |
 | `KEY-ROWS` | the 16 rows of the keyboard as the AY reads them, 0 bits pressed; `KEYS-UP` releases all |
 | `MEMORY` | the RAM: blocks of 16 KiB, 0-3 the first 64 KiB (the screen), 4-7 the second of the 6128 |
+| `PICTURE` | what the monitor shows: 272 lines of 768 dots (`PICTURE-W`, `PICTURE-H`), each a hardware colour 0-31 |
 | `PALETTE` `SCREEN-MODE` `HW-RGB` | the colours of the pens and the border, the mode, a hardware colour as $RRGGBB |
 | `CRTC-REGS` `CR@` | the CRTC registers |
 | `CRTC-TYPE` | the CRTC type of the next power on: 1 (at first) or 0 |
 
-`emu/cpc/tests/boot.fs` runs a machine without a window and writes the screen as a PPM file, all at once from the registers at the end (not line by line: that is stage 2):
+`emu/cpc/tests/boot.fs` runs a machine without a window and writes the last `PICTURE` as a PPM file (each line twice):
 
 ```
 sigma emu/cpc/tests/boot.fs [--464 | --664 | --6128] [pictures [screen.ppm]]
@@ -74,13 +75,27 @@ Interrupts: the Gate Array counts the ends of the horizontal syncs; at 52 it rai
 
 ## The CRTC
 
-Stage 1 has the counters and the syncs of the 6845; the picture comes in stage 2. One character every microsecond (4 T-states), starting at multiples of 4. In each character:
+The counters and the syncs of the 6845, one character every microsecond (4 T-states), starting at multiples of 4. In each character:
 
 - The horizontal sync starts at HCC = R2 and lasts R3 bits 3-0 characters (0: none). Its end is the clock of the interrupts.
 - After HCC = R0 a new line; after VLC = R9 a new row (MA of the row goes on by R1); after the row VCC = R4, R5 lines of vertical adjust, then a new picture (MA from R12, R13).
 - The vertical sync starts at the start of a line with VCC = R7 and VLC = 0, and lasts 16 lines on type 1, R3 bits 7-4 lines (0: 16) on type 0. It shows in bit 0 of port B of the 8255.
+- MA of the next row is taken at HCC = R1 (MA of the row + R1); when HCC never gets to R1 (R1 > R0) the rows repeat the same addresses.
+- Type 1 takes R12 and R13 again at the start of each line of row 0, so that a change shows from the next line; type 0 only at the start of a picture. On type 0, R8 bits 5-4 = 11 turn the picture off (border). Not done: the skew of R8 on type 0, the interlace, the cursor, the light pen, the status register of type 1 (reads $FF).
 
 `RUN-TO` stops the CPU at each end of a horizontal sync, where an interrupt may come, and again after an instruction that wrote to the CRTC or the Gate Array.
+
+## The picture
+
+The Gate Array draws each character of the CRTC when the CRTC gets to it, so changes of the colours, of the mode and of the CRTC registers show from the next character (1 µs, 16 dots) after the write. In each character:
+
+- in the picture (DISPEN), the two bytes of the screen memory at the address MA13-12 → A15-14, RA2-0 → A13-11, MA9-0 → A10-1, A0 the byte, in the colours and the mode of that moment;
+- during the horizontal or the vertical sync of the CRTC, black (hardware colour 20);
+- else the border (pen 16).
+
+The bytes give their dots, from the left: mode 2, 8 dots of one bit each, bit 7 first; mode 1, 4 dots of 2 dots each, the pen of dot n from bits 7-n (bit 0 of the pen) and 3-n (bit 1); mode 0, 2 dots of 4, the pen of dot n from bits 7-n, 3-n, 5-n and 1-n (bits 0-3); mode 3, as mode 0 with the first two bits only (4 pens). A new mode is taken at the start of the next horizontal sync.
+
+`PICTURE` is the monitor: 272 lines of 48 characters (768 dots, the dots of mode 2). A horizontal sync starts a new line, and the character 14 µs after its start is the first of the line; a vertical sync starts a new picture, and the line 36 lines after its start (counted by the horizontal syncs) is the first. With the timings of the firmware the 40 by 25 characters are in the middle, with 4 characters of border at the sides and 36 lines above and below. Without syncs the monitor runs by itself: a line every 68 µs, a picture every 320 lines (a little slower than the syncs of the firmware, so that those win).
 
 ## The 8255 and the keyboard
 
@@ -93,7 +108,8 @@ The AY keeps its 16 registers (with the bits each has); the sound comes in stage
 
 ## Tests
 
-- `emu/cpc/tests/run.fs`: 124 checks: the NOPs of 65 instructions and of the interrupts, the times of the interrupts with the CRTC of the firmware (every 52 lines, the clear at the vertical sync, the clear by the Gate Array), the vertical sync in port B, the vertical adjust and MA of the CRTC, the ROMs and the banking, the 8255 and the AY registers, and the three machines with their ROMs: a 464 shows `Ready` and answers `print 67-25` with 42 (typed on the keyboard rows, read back through the font of the ROM); `print himem` gives 42619 on the 664 and the 6128 (AMSDOS took its memory) and 43903 on the 464.
+- `emu/cpc/tests/run.fs`: 142 checks: the NOPs of 65 instructions and of the interrupts, the times of the interrupts with the CRTC of the firmware (every 52 lines, the clear at the vertical sync, the clear by the Gate Array), the vertical sync in port B, the vertical adjust and MA of the CRTC, bands of colour made by the CPU in the border (OUT every 4 and 7 µs), the dots of modes 0, 1 and 2 and the place of the picture against values worked out by hand (the model of `compare_cpc.py` uses the same formulas as the Forth code for the dots and the address, so it does not check those), the ROMs and the banking, the 8255 and the AY registers, and the three machines with their ROMs: a 464 shows `Ready` and answers `print 67-25` with 42 (typed on the keyboard rows, read back through the font of the ROM); `print himem` gives 42619 on the 664 and the 6128 (AMSDOS took its memory) and 43903 on the 464.
+- `emu/cpc/tests/compare_cpc.py` (with `cpc_model.py` and `replay.fs`): the CRTC and the Gate Array against a plain Python model that works one microsecond at a time, on random port accesses without the CPU: random screen memory, the CRTC of the firmware with random changes, random writes to the CRTC and the Gate Array, reads of port B and the CRTC, acknowledges; every fourth scenario keeps the CRTC of the firmware and clears the interrupt counter so that it is 30-33 at the vertical sync. Compared: every picture, the T-state of every interrupt, every value read. Seeds 1-3 with 40 scenarios of 4 pictures and seed 7 with 48 of 20: no difference. Each of 25 faults put on purpose into the Forth code (one at a time, by a script outside the repository) is found.
 - `emu/z80/tests/run.fs` and `public.py`: the Z80 (61 checks; 3 files of SingleStepTests/z80, 3,000 cases, agree after the changes).
 
 ## Decided here
@@ -105,3 +121,5 @@ The documents of the CPC (CPCWiki) could not be read by the tools of this work, 
 - A port is read or written 2 T-states into its I/O cycle.
 - At power on: the RAM is 0, the CRTC registers are 0, the Gate Array colours 0 and mode 0, both ROMs on, ROM 0 chosen, the 8255 all inputs ($9B).
 - CRTC reads: R12-R17 on type 0, R14-R17 on type 1 (R12 and R13 read 0), the others 0. The status of type 1 reads $FF for now.
+- The picture: a write shows from the next character; black during the syncs of the CRTC (the Gate Array makes its own, shorter syncs for the monitor: not done); the place of the picture on the monitor (14 µs after the start of the horizontal sync, 36 lines after the start of the vertical sync) and the times of the monitor without syncs (68 µs, 320 lines).
+- Type 1 takes R12 and R13 at each line of row 0; MA of the next row at HCC = R1.

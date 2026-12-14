@@ -11,7 +11,10 @@
 \   picture: VCC 0, MA from R12 and R13.
 \ - The vertical sync starts at the start of a line when VCC = R7 and VLC = 0, and lasts 16 lines (type 1); on
 \   type 0 it lasts R3 bits 7-4 lines (0: 16). Its start calls VSYNC-START.
-\ The type (CRTC-TYPE, 1 or 0) is taken at power on. The rest of the differences of the types come in stage 2.
+\ The type (CRTC-TYPE, 1 or 0) is taken at power on. Type 1 takes R12 and R13 again at the start of each line of
+\ row 0 (so that a change shows from the next line); type 0 only at the start of the picture. On type 0, R8 bits
+\ 5-4 = 11 turn the picture off (border); its other values of those bits (the skew) are not done. The status
+\ register of type 1 is not done (reads $FF).
 
 VARIABLE CRTC-TYPE 1 CRTC-TYPE ! \ the type of the next power on
 VARIABLE CRTC-KIND \ the type of the machine running
@@ -33,13 +36,16 @@ CREATE CRTC-MASKS 255 C, 255 C, 255 C, 255 C, 127 C, 31 C, 127 C, 127 C, 255 C, 
 : START-ADDRESS ( -- ma ) 12 CR@ 8 LSHIFT 13 CR@ OR ;
 : HSYNC-WIDTH ( -- n ) 3 CR@ 15 AND ;
 : VSYNC-LINES ( -- n ) CRTC-KIND @ 0= IF 3 CR@ 4 RSHIFT ?DUP IF EXIT THEN THEN 16 ;
-: DISPEN? ( -- flag ) HCC @ 1 CR@ < VCC @ 6 CR@ < AND ADJUST @ 0= AND ;
+: DISPEN? ( -- flag ) \ type 0: R8 bits 5-4 = 11 turn the picture off
+ HCC @ 1 CR@ < VCC @ 6 CR@ < AND ADJUST @ 0= AND CRTC-KIND @ 0= 8 CR@ $30 AND $30 = AND 0= AND ;
 : VSYNC? ( -- flag ) VSYNC-LEFT @ 0<> ;
 
 DEFER HSYNC-START ( -- )
 DEFER HSYNC-END ( cycle -- ) \ the T-state at which it ends
 DEFER VSYNC-START ( -- )
-' NOOP IS HSYNC-START ' DROP IS HSYNC-END ' NOOP IS VSYNC-START
+DEFER DRAW ( -- ) \ the character at CRTC-AT, before the counters go on (the Gate Array, cpc.fs)
+' NOOP IS HSYNC-START ' DROP IS HSYNC-END ' NOOP IS VSYNC-START ' NOOP IS DRAW
+: MA ( -- ma ) MA-ROW @ HCC @ + 16383 AND ; \ of this character
 
 : NEW-FRAME ( -- ) 0 VCC ! 0 VLC ! 0 ADJUST ! START-ADDRESS DUP MA-ROW ! MA-NEXT ! ;
 : NEW-LINE ( -- )
@@ -49,11 +55,12 @@ DEFER VSYNC-START ( -- )
    0 VLC ! MA-NEXT @ MA-ROW !
    VCC @ 4 CR@ = IF 5 CR@ IF -1 ADJUST ! 0 ADJUST-LINES ! 1 VCC +! ELSE NEW-FRAME THEN ELSE 1 VCC +! 127 VCC @ AND VCC ! THEN
   ELSE 1 VLC +! 31 VLC @ AND VLC ! THEN THEN
+ CRTC-KIND @ 1 = VCC @ 0= AND ADJUST @ 0= AND IF START-ADDRESS DUP MA-ROW ! MA-NEXT ! THEN \ type 1: R12 R13 in row 0
  VCC @ 7 CR@ = VLC @ 0= AND ADJUST @ 0= AND VSYNC-LEFT @ 0= AND IF VSYNC-LINES VSYNC-LEFT ! VSYNC-START THEN ;
 : CHARACTER ( -- ) \ the character at CRTC-AT
  HCC @ DUP 1 CR@ = IF MA-ROW @ 1 CR@ + MA-NEXT ! THEN
  HSYNC-LEFT @ 0= IF DUP 2 CR@ = HSYNC-WIDTH 0<> AND IF HSYNC-WIDTH HSYNC-LEFT ! HSYNC-START THEN THEN
- 4 CRTC-AT +!
+ DRAW 4 CRTC-AT +!
  HSYNC-LEFT @ IF -1 HSYNC-LEFT +! HSYNC-LEFT @ 0= IF CRTC-AT @ HSYNC-END THEN THEN
  0 CR@ = IF NEW-LINE ELSE 1 HCC +! 255 HCC @ AND HCC ! THEN ;
 : CRTC-TO ( cycle -- ) \ all the characters that start before the T-state

@@ -109,20 +109,60 @@ VARIABLE PEN VARIABLE SCREEN-MODE VARIABLE NEXT-MODE
 VARIABLE INT-COUNT \ the counter of horizontal syncs, 0-63
 VARIABLE AFTER-VSYNC \ ends of horizontal syncs since the start of the vertical sync, 2 when done
 VARIABLE INT-RAISED \ -1 while the interrupt waits for the acknowledge
-: RAISE ( cycle -- ) -1 INT-RAISED ! NEVER INT-SET ;
+DEFER RAISED ( cycle -- ) ' DROP IS RAISED \ told of each interrupt raised (for the tests)
+: RAISE ( cycle -- ) DUP RAISED -1 INT-RAISED ! NEVER INT-SET ;
 : INT-CLEAR ( -- ) 0 INT-RAISED ! NEVER NEVER INT-SET ;
 : GA-HSYNC-END ( cycle -- )
  1 INT-COUNT +! INT-COUNT @ 52 = IF 0 INT-COUNT ! DUP RAISE THEN
  AFTER-VSYNC @ 2 < IF 1 AFTER-VSYNC +! AFTER-VSYNC @ 2 = IF
    INT-COUNT @ 32 < 0= IF DUP RAISE THEN 0 INT-COUNT ! THEN THEN DROP ;
 ' GA-HSYNC-END IS HSYNC-END
-:NONAME 0 AFTER-VSYNC ! ; IS VSYNC-START
-:NONAME NEXT-MODE @ SCREEN-MODE ! ; IS HSYNC-START
-: ACKNOWLEDGE ( -- ) ACK-WAIT INT-CLEAR INT-COUNT @ 31 AND INT-COUNT ! ;
+
+\ ---- The picture. PICTURE is what the monitor shows: 272 lines of 768 dots (48 microseconds of 16 dots, the dots of
+\ mode 2), each a hardware colour (0-31). The Gate Array draws each character of the CRTC (DRAW): in the picture
+\ (DISPEN) the two bytes of the screen at MA and RA, in the colours and the mode of that moment; during a sync
+\ black (colour 20); else the border. The monitor follows the syncs: a horizontal sync starts its line again
+\ (BEAM-X, in characters, is -HOFF then) and goes to the next line; a vertical sync starts its picture again (BEAM-Y
+\ is -VOFF then). With the timings of the firmware the 40 by 25 characters are in the middle: 4 characters of
+\ border at the sides, 36 lines above, 36 below. Without syncs the monitor runs on by itself: lines of 68
+\ characters, pictures of 320 lines (a little longer than the syncs of the firmware, so that those win).
+768 CONSTANT PICTURE-W 272 CONSTANT PICTURE-H
+CREATE PICTURE PICTURE-W PICTURE-H * ALLOT
+14 CONSTANT HOFF 36 CONSTANT VOFF
+VARIABLE BEAM-X VARIABLE BEAM-Y
+\ The address of the Gate Array: MA13-12 to A15-14, RA2-0 to A13-11, MA9-0 to A10-1, and A0 the byte.
+: SCREEN-ADDRESS ( -- address ) MA DUP $3000 AND 2 LSHIFT SWAP $3FF AND 2* OR VLC @ 7 AND 11 LSHIFT OR ;
+\ COLOURED: for each byte, the 8 dots it makes in the mode and the colours of now (rebuilt when they change)
+CREATE COLOURED 256 CELLS ALLOT VARIABLE COLOURS-OLD
+: PEN-OF ( byte dot mode -- pen ) \ dot 0-7, in mode 2 dots
+ { b d m } m 2 = IF b 7 d - RSHIFT 1 AND EXIT THEN
+ m 1 = IF d 2/ { n } b 7 n - RSHIFT 1 AND b 3 n - RSHIFT 1 AND 2* OR EXIT THEN
+ d 4 / { n } b 7 n - RSHIFT 1 AND b 3 n - RSHIFT 1 AND 2* OR
+ m 0= IF b 5 n - RSHIFT 1 AND 2 LSHIFT OR b 1 n - RSHIFT 1 AND 3 LSHIFT OR THEN ;
+: COLOURS ( -- )
+ 256 0 DO 0 8 0 DO J I SCREEN-MODE @ PEN-OF PALETTE + C@ I 8 * LSHIFT OR LOOP COLOURED I CELLS + ! LOOP
+ 0 COLOURS-OLD ! ;
+: COLOURS-CHANGED ( -- ) -1 COLOURS-OLD ! ;
+: EIGHT ( byte -- cell ) $0101010101010101 * ;
+: NEXT-LINE ( -- ) HOFF NEGATE BEAM-X ! 1 BEAM-Y +! BEAM-Y @ 320 VOFF - = IF VOFF NEGATE BEAM-Y ! THEN ;
+: DRAW-CHARACTER ( -- )
+ BEAM-X @ DUP 0 48 WITHIN BEAM-Y @ 0 PICTURE-H WITHIN AND IF
+  16 * BEAM-Y @ PICTURE-W * + PICTURE + { at }
+  HSYNC-LEFT @ VSYNC-LEFT @ OR IF 20 EIGHT DUP at ! at 8 + ! ELSE
+  DISPEN? IF COLOURS-OLD @ IF COLOURS THEN SCREEN-ADDRESS MEMORY + DUP C@ CELLS COLOURED + @ at !
+   1+ C@ CELLS COLOURED + @ at 8 + !
+  ELSE 16 PALETTE + C@ EIGHT DUP at ! at 8 + ! THEN THEN
+ ELSE DROP THEN
+ 1 BEAM-X +! BEAM-X @ 68 HOFF - = IF NEXT-LINE THEN ;
+' DRAW-CHARACTER IS DRAW
+:NONAME 0 AFTER-VSYNC ! VOFF NEGATE BEAM-Y ! ; IS VSYNC-START
+:NONAME NEXT-MODE @ DUP SCREEN-MODE @ <> IF COLOURS-CHANGED THEN SCREEN-MODE ! NEXT-LINE ; IS HSYNC-START
+: ACKNOWLEDGED ( -- ) INT-CLEAR INT-COUNT @ 31 AND INT-COUNT ! ;
+: ACKNOWLEDGE ( -- ) ACK-WAIT ACKNOWLEDGED ;
 : GA-WRITE ( byte -- )
  DUP 6 RSHIFT CASE
   0 OF DUP 16 AND IF DROP 16 ELSE 15 AND THEN PEN ! ENDOF
-  1 OF 31 AND PALETTE PEN @ + C! ENDOF
+  1 OF 31 AND PALETTE PEN @ + C! COLOURS-CHANGED ENDOF
   2 OF DUP 3 AND NEXT-MODE ! DUP 12 AND ROM-FLAGS @ <> IF DUP 12 AND ROM-FLAGS ! MAP-ROMS THEN
    16 AND IF 0 INT-COUNT ! INT-CLEAR THEN ENDOF
   3 OF MODEL @ 2 = IF 7 AND RAM-CONFIG ! MAP-ALL ELSE DROP THEN ENDOF ENDCASE ;
@@ -174,7 +214,8 @@ VARIABLE FRAME-END \ the T-state at which the picture now running ends
  KIND @ MODEL ! ROMS-LOAD MEMORY 131072 ERASE 0 RAM-CONFIG ! 0 ROM-FLAGS ! 0 UPPER-ROM !
  BUS-RESET MAP-ALL PORTS-RESET CONTEND-PAGES 256 2 FILL ['] MEMORY-WAIT CONTEND-XT !
  ['] CPC-IN PORT-IN-XT ! ['] CPC-OUT PORT-OUT-XT ! ['] ACKNOWLEDGE ACK-XT !
- PALETTE 17 ERASE 0 PEN ! 0 SCREEN-MODE ! 0 NEXT-MODE ! 0 INT-COUNT ! 2 AFTER-VSYNC ! 0 INT-RAISED !
+ PALETTE 17 ERASE 0 PEN ! 0 SCREEN-MODE ! 0 NEXT-MODE ! COLOURS-CHANGED PICTURE PICTURE-W PICTURE-H * 20 FILL
+ 0 BEAM-X ! 0 BEAM-Y ! 0 INT-COUNT ! 2 AFTER-VSYNC ! 0 INT-RAISED !
  AY-REGS 16 ERASE 0 AY-CHOSEN ! KEYS-UP 0 PORT-A ! 0 PORT-B ! 0 PORT-C ! $9B PPI-MODE !
  CRTC-POWER POWER-ON 255 BUS-BYTE ! 0 FRAMES ! FRAME-T FRAME-END ! ;
 : RUN-TO ( cycle -- ) \ the CPU and the CRTC; stops at the end of each horizontal sync, where interrupts come
