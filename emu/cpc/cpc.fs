@@ -1,6 +1,6 @@
 \ Amstrad CPC 464, 664 and 6128: the Z80 of emu/z80 at 4 MHz with the wait states of the Gate Array, the RAM
 \ (64 KiB, 128 KiB on the 6128), the ROMs of emu/cpc/roms, the Gate Array, the CRTC (crtc.fs), the 8255 (PPI),
-\ the AY-3-8912 (ay.fs), the tape (tape.fs), the keyboard, snapshots (snapshot.fs) and
+\ the AY-3-8912 (ay.fs), the tape (tape.fs), the disc (fdc.fs), the keyboard, snapshots (snapshot.fs) and
 \ the loading of files (media.fs). INCLUDE emu/cpc/cpc.fs loads the words into the vocabulary
 \ CPC. CPC-464, CPC-664 or CPC-6128 choose the machine of the next MACHINE-START.
 \
@@ -18,7 +18,7 @@
 \ - A14 0: the CRTC, by A9 A8: 00 choose a register, 01 write it, 10 read the status, 11 read the register.
 \ - A13 0: write: the upper ROM.
 \ - A11 0: the 8255, by A9 A8: port A, port B, port C, control.
-\ - A10 and A7 0: the floppy disc controller (stage 5).
+\ - A10 and A7 0: the floppy disc controller of the 664 and the 6128 (fdc.fs).
 \ A port is read or written 2 T-states into its cycle. What nothing drives reads $FF.
 \
 \ The Gate Array (byte bits 7-6): 00 choose a pen (bit 4: the border, else bits 3-0), 01 its colour (bits 4-0,
@@ -189,6 +189,10 @@ INCLUDE emu/cpc/tape.fs
  DUP 128 AND IF PPI-MODE ! 0 PORT-A ! 0 PORT-B ! 0 PORT-C ! AY-BUS EXIT THEN
  DUP 2/ 7 AND 1 SWAP LSHIFT SWAP 1 AND IF PORT-C @ OR ELSE INVERT PORT-C @ AND THEN PORT-C ! AY-BUS ;
 
+\ ---- The disc (fdc.fs)
+INCLUDE emu/cpc/fdc.fs
+: FDC? ( port -- flag ) $0480 AND 0= MODEL @ 0<> AND ; \ the 464 has none
+
 \ ---- Ports
 \ A write that may move the next interrupt: RUN stops after this instruction, and RUN-TO looks again.
 : CHANGED ( -- ) CYCLES @ RUN-LIMIT! ;
@@ -196,6 +200,7 @@ INCLUDE emu/cpc/tape.fs
  CYCLES @ CRTC-TO 255 SWAP
  DUP $4000 AND 0= IF DUP 8 RSHIFT 3 AND CASE 2 OF CRTC-STATUS ENDOF 3 OF CRTC-READ ENDOF 255 SWAP ENDCASE ROT AND SWAP THEN
  DUP $0800 AND 0= IF DUP 8 RSHIFT 3 AND CASE 0 OF PPI-A ENDOF 1 OF PPI-B ENDOF 2 OF PPI-C ENDOF 255 SWAP ENDCASE ROT AND SWAP THEN
+ DUP FDC? IF DUP $0100 AND IF DUP 1 AND IF FDC-READ ELSE FDC-STATUS THEN ROT AND SWAP THEN THEN
  DROP ;
 : OUT-NOW ( byte port -- )
  CYCLES @ CRTC-TO
@@ -204,7 +209,8 @@ INCLUDE emu/cpc/tape.fs
  DUP $2000 AND 0= IF OVER UPPER-ROM ! MAP-ROMS THEN
  DUP $0800 AND 0= IF CYCLES @ TAPE-TO DUP 8 RSHIFT 3 AND CASE
    0 OF OVER PORT-A ! AY-BUS ENDOF 1 OF OVER PORT-B ! ENDOF 2 OF OVER PORT-C ! AY-BUS ENDOF 3 OF OVER PPI-CONTROL ENDOF
-  ENDCASE PORT-C @ TAPE-PORT THEN 2DROP ;
+  ENDCASE PORT-C @ TAPE-PORT THEN
+ DUP FDC? IF DUP $0100 AND IF DUP 1 AND IF OVER FDC-WRITE THEN ELSE OVER 1 AND FDC-MOTOR ! THEN THEN 2DROP ;
 : CPC-IN ( port -- byte ) IO-WAIT 2 CYCLES +! IN-NOW -2 CYCLES +! ;
 : CPC-OUT ( byte port -- ) IO-WAIT 2 CYCLES +! OUT-NOW -2 CYCLES +! ;
 
@@ -218,7 +224,7 @@ VARIABLE FRAME-END \ the T-state at which the picture now running ends
  PALETTE 17 ERASE 0 PEN ! 0 SCREEN-MODE ! 0 NEXT-MODE ! COLOURS-CHANGED PICTURE PICTURE-W PICTURE-H * 20 FILL
  0 BEAM-X ! 0 BEAM-Y ! 0 INT-COUNT ! 2 AFTER-VSYNC ! 0 INT-RAISED !
  AY-POWER KEYS-UP 0 PORT-A ! 0 PORT-B ! 0 PORT-C ! $9B PPI-MODE !
- TAPE-POWER CRTC-POWER POWER-ON 255 BUS-BYTE ! 0 FRAMES ! FRAME-T FRAME-END ! ;
+ TAPE-POWER FDC-POWER CRTC-POWER POWER-ON 255 BUS-BYTE ! 0 FRAMES ! FRAME-T FRAME-END ! ;
 : RUN-TO ( cycle -- ) \ the CPU and the CRTC; stops at the end of each horizontal sync, where interrupts come
  BEGIN DUP CYCLES @ > WHILE DUP NEXT-HSYNC-END MIN RUN CYCLES @ CRTC-TO REPEAT DROP ;
 : FRAME ( -- ) \ one picture; its sound in SAMPLES

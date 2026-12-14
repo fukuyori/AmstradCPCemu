@@ -1,13 +1,14 @@
-\ Files: LOAD-MEDIA ( c-addr u -- ) takes a .cdt (into the tape), a .sna (the machine), or a .zip holding exactly
-\ one of them; case is ignored. Nothing is unpacked to the disk. Loaded by emu/cpc/cpc.fs.
+\ Files: LOAD-MEDIA ( c-addr u -- ) takes a .cdt (into the tape), a .sna (the machine), a .dsk (into drive A),
+\ or a .zip holding exactly one of them; case is ignored. Nothing is unpacked to the disk. Loaded by emu/cpc/cpc.fs.
 \ - A .cdt goes into the tape (TAPE-INSERT) and PLAY is pressed; the machine runs on.
 \ - A .sna powers on its machine and puts back its state (SNA-LOAD).
+\ - A .dsk goes into drive A (DISC-INSERT); the machine runs on.
 \ - The file read (or the one in the .zip) is at most 4 MiB; a short read is an error. After an error the
 \   machine and the tape stay as they were, except that a snapshot that fails after its header was read leaves
-\   the machine powered on afresh.
+\   the machine powered on afresh, and a .dsk that cannot be read leaves drive A empty.
 REQUIRE-EXTENSION \ ZIP-OPEN and its words
 ALSO EXTENSION ALSO CPC DEFINITIONS
--4640 CONSTANT NOT-MEDIA     \ not .cdt, .sna or .zip
+-4640 CONSTANT NOT-MEDIA     \ not .cdt, .sna, .dsk or .zip
 -4641 CONSTANT TOO-LARGE
 -4642 CONSTANT NOT-ONE-MEDIUM \ a ZIP file without exactly one
 -4643 CONSTANT SHORT-READ
@@ -16,12 +17,12 @@ $400000 CONSTANT MEDIA-LIMIT
 : LETTER= ( char char -- flag ) OVER - DUP 0= SWAP ABS 32 = ROT 32 OR [CHAR] a [CHAR] z 1+ WITHIN AND OR ;
 : ENDS? { a n b m -- flag } \ a n ends with b m, case ignored
  n m < IF FALSE EXIT THEN m 0 ?DO a n + m - I + C@ b I + C@ LETTER= 0= IF FALSE UNLOOP EXIT THEN LOOP TRUE ;
-: MEDIA-KIND ( c-addr u -- kind | -1 ) \ 0 tape, 1 snapshot
- 2DUP S" .cdt" ENDS? IF 2DROP 0 EXIT THEN S" .sna" ENDS? IF 1 ELSE -1 THEN ;
+: MEDIA-KIND ( c-addr u -- kind | -1 ) \ 0 tape, 1 snapshot, 2 disc
+ 2DUP S" .cdt" ENDS? IF 2DROP 0 EXIT THEN 2DUP S" .sna" ENDS? IF 2DROP 1 EXIT THEN S" .dsk" ENDS? IF 2 ELSE -1 THEN ;
 : HIDDEN? { a n | from -- flag } \ the ._ files that macOS adds
  n 0 ?DO a I + C@ [CHAR] / = IF I 1+ TO from THEN LOOP a from + n from - 2 MIN S" ._" COMPARE 0= ;
 : MEDIA-NAME? ( c-addr u -- flag ) 2DUP HIDDEN? IF 2DROP FALSE EXIT THEN MEDIA-KIND 0< 0= ;
-: MEDIA! ( c-addr u kind -- ) IF SNA-LOAD ELSE TAPE-INSERT THEN ;
+: MEDIA! ( c-addr u kind -- ) CASE 0 OF TAPE-INSERT ENDOF 1 OF SNA-LOAD ENDOF 2 OF 0 DISC-INSERT ENDOF ENDCASE ;
 
 \ ---- ZIP files
 VARIABLE ZIP-KIND

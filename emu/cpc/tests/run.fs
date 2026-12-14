@@ -369,6 +369,86 @@ CREATE ENTRIES 4 CELLS 4 * ALLOT VARIABLE ENTRY# \ name address, name length, cr
  S" cpc-test.txt" ['] LOAD-MEDIA CATCH DUP IF NIP NIP THEN NOT-MEDIA S" not a medium" CHECK
  S" cpc-test.cdt" DELETE-FILE THROW S" cpc-test.zip" DELETE-FILE THROW S" cpc-test.txt" DELETE-FILE THROW ;
 
-TEST-NOPS TEST-INTERRUPTS TEST-CRTC TEST-RASTER TEST-MODES TEST-SOUND TEST-MEMORY TEST-PPI TEST-TYPING TEST-CDT TEST-TAPE TEST-SNAPSHOT TEST-MEDIA TEST-AMSDOS DEPTH 0 S" data stack" CHECK
+\ ---- The disc: a .dsk of the DATA format made here (40 tracks, 9 sectors $C1-$C9 of 512 bytes, all $E5), the
+\ commands of the controller through its ports, and AMSDOS on a 6128 saving, listing and loading a program.
+CREATE DSK 200000 ALLOT VARIABLE DSK#
+: D! ( byte offset -- ) DSK + C! ;
+: D-TEXT ( c-addr u offset -- ) DSK + SWAP MOVE ;
+: DATA-DISC ( -- ) \ standard .dsk
+ DSK 200000 ERASE S\" MV - CPCEMU Disk-File\r\nDisk-Info\r\n" 0 D-TEXT 40 $30 D! 1 $31 D! 4864 256 /MOD $33 D! $32 D!
+ 40 0 DO 256 I 4864 * + { t } S\" Track-Info\r\n" t D-TEXT I t $10 + D! 2 t $14 + D! 9 t $15 + D! $4E t $16 + D! $E5 t $17 + D!
+  9 0 DO J t $18 + I 8 * + D! $C1 I + t $1A + I 8 * + D! 2 t $1B + I 8 * + D! LOOP
+  DSK t + 256 + 4608 $E5 FILL LOOP 256 40 4864 * + DSK# ! ;
+: FDC! ( byte -- ) $FB7F OUT-NOW ;
+: FDC@ ( -- byte ) $FB7F IN-NOW ;
+: MSR ( -- byte ) $FB7E IN-NOW ;
+: TEST-FDC ( -- )
+ CPC-464 MACHINE-START MSR 255 S" the 464 has no controller" CHECK
+ CPC-6128 MACHINE-START 0 DISC-EJECT 1 DISC-EJECT MSR $80 S" idle: ready for a command" CHECK
+ 8 FDC! MSR $D0 S" a sense interrupt with nothing to sense: a result" CHECK FDC@ $80 S" which is $80" CHECK
+ MSR $80 S" then idle" CHECK
+ $1F FDC! FDC@ $80 S" an invalid command" CHECK
+ 3 FDC! MSR $90 S" a command under way" CHECK $A1 FDC! 3 FDC! MSR $80 S" specify: no result" CHECK
+ 7 FDC! 0 FDC! 8 FDC! FDC@ $68 S" recalibrate without a disc: not ready" CHECK FDC@ 0 S" cylinder 0" CHECK
+ 4 FDC! 0 FDC! FDC@ $10 S" drive status: track 0, not ready" CHECK
+ DATA-DISC DSK DSK# @ 0 DISC-INSERT 0 DISC? TRUE S" a disc in A" CHECK
+ 4 FDC! 0 FDC! FDC@ $30 S" ready now" CHECK
+ $0F FDC! 0 FDC! 5 FDC! 8 FDC! FDC@ $20 S" seek: ended" CHECK FDC@ 5 S" at cylinder 5" CHECK
+ $0A FDC! 0 FDC! MSR $D0 S" read ID: a result" CHECK FDC@ 0 S" ST0" CHECK FDC@ DROP FDC@ DROP FDC@ 5 S" C" CHECK
+ FDC@ 0 S" H" CHECK FDC@ $C1 S" R: the first sector" CHECK FDC@ 2 S" N" CHECK
+ $0A FDC! 0 FDC! 7 0 DO FDC@ LOOP DROP $C2 S" read ID again: the next" CHECK 2DROP 2DROP DROP
+ $AB 256 5 4864 * + 256 + 512 + 7 + D! \ in the file: byte 7 of sector $C2, track 5; the copy in the drive is already made
+ DSK DSK# @ 0 DISC-INSERT $46 FDC! 0 FDC! 5 FDC! 0 FDC! $C2 FDC! 2 FDC! $C2 FDC! $2A FDC! $FF FDC!
+ MSR $F0 S" read data: bytes for the CPU" CHECK 0 512 0 DO FDC@ I 7 = IF $AB ELSE $E5 THEN = + LOOP -512 S" the sector" CHECK
+ MSR $D0 S" then the result" CHECK FDC@ $40 S" ST0: ended without TC" CHECK FDC@ $80 S" ST1: end of cylinder" CHECK
+ FDC@ 0 S" ST2" CHECK FDC@ 6 S" C + 1" CHECK FDC@ 0 S" H" CHECK FDC@ 1 S" R 1" CHECK FDC@ 2 S" N" CHECK
+ $46 FDC! 0 FDC! 5 FDC! 0 FDC! $D1 FDC! 2 FDC! $D1 FDC! $2A FDC! $FF FDC!
+ FDC@ $40 S" no such sector" CHECK FDC@ 4 S" ST1: no data" CHECK 5 0 DO FDC@ DROP LOOP
+ $45 FDC! 0 FDC! 5 FDC! 0 FDC! $C8 FDC! 2 FDC! $C9 FDC! $2A FDC! $FF FDC! MSR $B0 S" write data: bytes from the CPU" CHECK
+ 1024 0 DO I 255 AND FDC! LOOP FDC@ $40 S" two sectors written" CHECK 6 0 DO FDC@ DROP LOOP
+ $46 FDC! 0 FDC! 5 FDC! 0 FDC! $C9 FDC! 2 FDC! $C9 FDC! $2A FDC! $FF FDC! FDC@ 0 S" and read back" CHECK FDC@ 1 S" the second byte" CHECK
+ 510 0 DO FDC@ DROP LOOP 7 0 DO FDC@ DROP LOOP
+ $0F FDC! 0 FDC! 6 FDC! 8 FDC! FDC@ DROP FDC@ DROP $4D FDC! 0 FDC! 7 FDC! 5 FDC! $52 FDC! 0 FDC!
+ 5 0 DO 6 FDC! 0 FDC! I 1+ FDC! 7 FDC! LOOP 7 0 DO FDC@ DROP LOOP \ cylinder 6: 5 sectors of 16 KiB
+ $45 FDC! 0 FDC! 6 FDC! 0 FDC! 1 FDC! 7 FDC! 5 FDC! $2A FDC! $FF FDC! 65536 0 DO I 14 RSHIFT 1+ FDC! LOOP
+ MSR $D0 S" a write of 80 KiB: 64 KiB taken" CHECK FDC@ $40 S" then it ends" CHECK FDC@ $10 S" as an overrun" CHECK
+ 5 0 DO FDC@ DROP LOOP 0 6 0 TRACK-CELL @ 3 SECTOR 7 CELLS + @ C@ 4 S" the fourth sector written" CHECK
+ 0 6 0 TRACK-CELL @ 4 SECTOR 7 CELLS + @ C@ 0 S" not the fifth" CHECK
+ $0F FDC! 0 FDC! 5 FDC! 8 FDC! FDC@ DROP FDC@ DROP
+ $4D FDC! 0 FDC! 1 FDC! 2 FDC! $52 FDC! $77 FDC! 5 FDC! 0 FDC! 1 FDC! 1 FDC! 5 FDC! 0 FDC! 2 FDC! 1 FDC!
+ 7 0 DO FDC@ DROP LOOP $46 FDC! 0 FDC! 5 FDC! 0 FDC! 2 FDC! 1 FDC! 2 FDC! $2A FDC! $FF FDC!
+ FDC@ $77 S" format: two sectors of 256 filled" CHECK 255 0 DO FDC@ DROP LOOP 7 0 DO FDC@ DROP LOOP ;
+: EXTENDED-DISC ( -- ) \ 2 tracks, 2 sides; side 1 not formatted; track 0: $41 (512 bytes) and $42 (N 1, 100 in the file)
+ DSK 200000 ERASE S\" EXTENDED CPC DSK File\r\nDisk-Info\r\n" 0 D-TEXT 2 $30 D! 2 $31 D! 4 $34 D! 2 $36 D!
+ S\" Track-Info\r\n" 256 D-TEXT 2 256 $15 + D! $41 256 $1A + D! 2 256 $1B + D! 512 256 $1E + 2DUP D! NIP 1+ 2 SWAP D!
+ $42 256 $22 + D! 1 256 $23 + D! 100 256 $26 + D! DSK 512 + 512 $11 FILL DSK 1024 + 100 $22 FILL $33 1024 D!
+ S\" Track-Info\r\n" 1280 D-TEXT 1 1280 $10 + D! 1 1280 $15 + D! 1 1280 $18 + D! $43 1280 $1A + D! 128 1280 $1E + D!
+ 1280 512 + DSK# ! ;
+: TEST-DSK ( -- )
+ CPC-6128 MACHINE-START EXTENDED-DISC DSK DSK# @ 1 DISC-INSERT
+ 1 CELLS DISC-SIDES + @ 2 S" extended: two sides" CHECK 1 0 0 TRACK-CELL @ @ 2 S" two sectors on track 0" CHECK
+ 1 0 1 TRACK-CELL @ 0 S" side 1 not formatted" CHECK 1 1 0 TRACK-CELL @ @ 1 S" one sector on track 1" CHECK
+ 1 0 0 TRACK-CELL @ 1 SECTOR 6 CELLS + @ 100 S" the length in the file" CHECK
+ $46 FDC! 1 FDC! 0 FDC! 0 FDC! $42 FDC! 1 FDC! $42 FDC! $2A FDC! $FF FDC!
+ FDC@ $33 S" a short sector" CHECK 99 0 DO FDC@ DROP LOOP FDC@ $33 S" is sent again from its start" CHECK
+ 155 0 DO FDC@ DROP LOOP FDC@ $41 S" ST0 of drive B" CHECK 6 0 DO FDC@ DROP LOOP
+ $0A FDC! 5 FDC! FDC@ $45 S" read ID of side 1, not formatted" CHECK FDC@ 1 S" no address mark" CHECK 5 0 DO FDC@ DROP LOOP
+ S" MV - CPX" 0 D-TEXT DSK DSK# @ 1 ['] DISC-INSERT CATCH DUP IF NIP NIP NIP THEN BAD-DISC S" not a .dsk" CHECK
+ 1 DISC? FALSE S" and the drive is empty" CHECK
+ DATA-DISC DSK DSK# @ S" cpc-test.dsk" WRITE-BYTES 0 DISC-EJECT S" cpc-test.dsk" LOAD-MEDIA 0 DISC? TRUE S" a .dsk into A" CHECK
+ S" cpc-test.dsk" DELETE-FILE THROW ;
+
+: TEST-AMSDOS-DISC ( -- )
+ CPC-6128 MACHINE-START 0 DISC-EJECT 200 PICTURES S" cat" TYPE-KEYS ENTER 150 PICTURES
+ S" Drive A: disc missing" SCREEN-HAS? TRUE S" cat without a disc" CHECK
+ DATA-DISC DSK DSK# @ 0 DISC-INSERT CPC-6128 MACHINE-START 200 PICTURES S" 10 print 67-25" TYPE-KEYS ENTER
+ S\" save\"t\"" TYPE-KEYS ENTER 150 PICTURES S" cat" TYPE-KEYS ENTER 150 PICTURES
+ S" T       .BAS" SCREEN-HAS? TRUE S" save and cat" CHECK S" 177K free" SCREEN-HAS? TRUE S" 177K free" CHECK
+ 0 0 0 TRACK-CELL @ 0 SECTOR 7 CELLS + @ \ the sector $C1 of the copy in the drive: the directory
+ DUP C@ 0 S" user 0" CHECK 1+ 11 S" T       BAS" COMPARE 0 S" in the directory" CHECK
+ CPC-6128 MACHINE-START 200 PICTURES S\" run\"t\"" TYPE-KEYS ENTER 150 PICTURES
+ S" 42" SCREEN-HAS? TRUE S" loaded from the disc and run" CHECK ;
+
+TEST-NOPS TEST-INTERRUPTS TEST-CRTC TEST-RASTER TEST-MODES TEST-SOUND TEST-MEMORY TEST-PPI TEST-TYPING TEST-CDT TEST-TAPE TEST-SNAPSHOT TEST-MEDIA TEST-FDC TEST-DSK TEST-AMSDOS-DISC TEST-AMSDOS DEPTH 0 S" data stack" CHECK
 CHECKS @ . ." checks, " FAILURES @ . ." failures" CR
 FAILURES @ [IF] -4599 THROW [THEN] BYE
