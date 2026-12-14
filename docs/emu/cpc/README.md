@@ -230,8 +230,10 @@ Before, a picture took longer while a tape loaded (Aryan 10.55 ms, Zollowers 9.0
 | Machine | A picture |
 |---|---|
 | Apple M5 (macOS) | 3.86-4.94 ms |
-| Intel Core i7-8700K (Ubuntu 26.04) | not measured yet (to come) |
-| AMD Ryzen 7 7700 (Windows 11) | not measured yet (to come) |
+| Intel Core i7-8700K (Ubuntu 26.04) | 8.71-10.90 ms |
+| AMD Ryzen 7 7700 (Windows 11) | 5.98-7.98 ms |
+
+The same 14 games with FORTH/Sigma 0.15.2, each timed once. Against the M5 a picture takes about 2.2 times as long on the i7 and about 1.5 times on the Ryzen (Pinball 8.71 and 5.98 ms, Alien 8 10.44 and 7.21, Aryan 10.70 and 7.54, Zollowers 10.60 and 7.86): about half a real picture at the most. On the Ryzen Arkanoid first took 9.97 ms; timed three times again it took 7.32-7.98 ms, like the others (the 9.97 was not seen again; why is not known). A second time of Pinball on the Ryzen was 6.52 ms against 5.98: one time may differ from the next by about 10%.
 
 ## Tests
 
