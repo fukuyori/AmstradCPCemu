@@ -1,6 +1,7 @@
 \ Amstrad CPC 464, 664 and 6128: the Z80 of emu/z80 at 4 MHz with the wait states of the Gate Array, the RAM
 \ (64 KiB, 128 KiB on the 6128), the ROMs of emu/cpc/roms, the Gate Array, the CRTC (crtc.fs), the 8255 (PPI),
-\ the AY-3-8912 (ay.fs) and the keyboard. INCLUDE emu/cpc/cpc.fs loads the words into the vocabulary
+\ the AY-3-8912 (ay.fs), the tape (tape.fs), the keyboard, snapshots (snapshot.fs) and
+\ the loading of files (media.fs). INCLUDE emu/cpc/cpc.fs loads the words into the vocabulary
 \ CPC. CPC-464, CPC-664 or CPC-6128 choose the machine of the next MACHINE-START.
 \
 \ Wait states. The Gate Array holds /WAIT of the Z80 for 3 T-states of every 4, and the Z80 looks at /WAIT in
@@ -30,7 +31,7 @@
 \ bit 5 of the count.
 \
 \ The 8255: port A to the data of the AY; port B input: bit 0 the vertical sync, bits 3-1 the distributor (7,
-\ Amstrad), bit 4 1 (50 Hz), bit 5 1 (no expansion), bit 6 1 (no printer), bit 7 the tape (0); port C output:
+\ Amstrad), bit 4 1 (50 Hz), bit 5 1 (no expansion), bit 6 1 (no printer), bit 7 the tape (tape.fs); port C output:
 \ bits 3-0 the keyboard row, bit 4 the tape motor, bit 5 the tape output, bits 7-6 the AY bus (00 nothing, 01
 \ read, 10 write, 11 choose a register). A control word with bit 7 set chooses the directions (bit 4 port A,
 \ bit 1 port B, bit 3 the high half of C, bit 0 the low half; 1 input) and clears the latches; with bit 7 clear it
@@ -179,9 +180,10 @@ VARIABLE PORT-A VARIABLE PORT-B VARIABLE PORT-C VARIABLE PPI-MODE \ the output l
 : AY-BUS ( -- ) \ what the AY does with the levels of port C and the latch of port A
  PORT-C @ 6 RSHIFT CASE 2 OF PORT-A @ AY-WRITE ENDOF 3 OF PORT-A @ DUP 16 < IF AY-CHOSEN ! ELSE DROP THEN ENDOF ENDCASE ;
 
-\ ---- The 8255
+\ ---- The tape (tape.fs) and the 8255
+INCLUDE emu/cpc/tape.fs
 : PPI-A ( -- byte ) PPI-MODE @ 16 AND IF PORT-C @ 6 RSHIFT 1 = IF AY-READ ELSE 255 THEN ELSE PORT-A @ THEN ;
-: PPI-B ( -- byte ) PPI-MODE @ 2 AND IF $7E VSYNC? 1 AND OR ELSE PORT-B @ THEN ;
+: PPI-B ( -- byte ) PPI-MODE @ 2 AND IF CYCLES @ TAPE-TO $7E VSYNC? 1 AND OR TAPE-LEVEL @ 7 LSHIFT OR ELSE PORT-B @ THEN ;
 : PPI-C ( -- byte ) PORT-C @ PPI-MODE @ DUP 8 AND IF $F0 ELSE 0 THEN SWAP 1 AND IF $0F OR THEN OR ;
 : PPI-CONTROL ( byte -- )
  DUP 128 AND IF PPI-MODE ! 0 PORT-A ! 0 PORT-B ! 0 PORT-C ! AY-BUS EXIT THEN
@@ -200,9 +202,9 @@ VARIABLE PORT-A VARIABLE PORT-B VARIABLE PORT-C VARIABLE PPI-MODE \ the output l
  DUP $8000 AND 0= IF OVER GA-WRITE CHANGED THEN
  DUP $4000 AND 0= IF DUP 8 RSHIFT 3 AND CASE 0 OF OVER CRTC-SELECT ENDOF 1 OF OVER CRTC-WRITE CHANGED ENDOF ENDCASE THEN
  DUP $2000 AND 0= IF OVER UPPER-ROM ! MAP-ROMS THEN
- DUP $0800 AND 0= IF DUP 8 RSHIFT 3 AND CASE
+ DUP $0800 AND 0= IF CYCLES @ TAPE-TO DUP 8 RSHIFT 3 AND CASE
    0 OF OVER PORT-A ! AY-BUS ENDOF 1 OF OVER PORT-B ! ENDOF 2 OF OVER PORT-C ! AY-BUS ENDOF 3 OF OVER PPI-CONTROL ENDOF
-  ENDCASE THEN 2DROP ;
+  ENDCASE PORT-C @ TAPE-PORT THEN 2DROP ;
 : CPC-IN ( port -- byte ) IO-WAIT 2 CYCLES +! IN-NOW -2 CYCLES +! ;
 : CPC-OUT ( byte port -- ) IO-WAIT 2 CYCLES +! OUT-NOW -2 CYCLES +! ;
 
@@ -216,10 +218,16 @@ VARIABLE FRAME-END \ the T-state at which the picture now running ends
  PALETTE 17 ERASE 0 PEN ! 0 SCREEN-MODE ! 0 NEXT-MODE ! COLOURS-CHANGED PICTURE PICTURE-W PICTURE-H * 20 FILL
  0 BEAM-X ! 0 BEAM-Y ! 0 INT-COUNT ! 2 AFTER-VSYNC ! 0 INT-RAISED !
  AY-POWER KEYS-UP 0 PORT-A ! 0 PORT-B ! 0 PORT-C ! $9B PPI-MODE !
- CRTC-POWER POWER-ON 255 BUS-BYTE ! 0 FRAMES ! FRAME-T FRAME-END ! ;
+ TAPE-POWER CRTC-POWER POWER-ON 255 BUS-BYTE ! 0 FRAMES ! FRAME-T FRAME-END ! ;
 : RUN-TO ( cycle -- ) \ the CPU and the CRTC; stops at the end of each horizontal sync, where interrupts come
  BEGIN DUP CYCLES @ > WHILE DUP NEXT-HSYNC-END MIN RUN CYCLES @ CRTC-TO REPEAT DROP ;
 : FRAME ( -- ) \ one picture; its sound in SAMPLES
  AY-SAMPLES-START FRAME-END @ DUP RUN-TO AY-NOW FRAME-T FRAME-END +! 1 FRAMES +! ;
+
+\ ---- Snapshots (snapshot.fs)
+INCLUDE emu/cpc/snapshot.fs
+
+\ ---- Files (media.fs)
+INCLUDE emu/cpc/media.fs
 
 PREVIOUS PREVIOUS DEFINITIONS BASE !

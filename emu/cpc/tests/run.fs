@@ -242,6 +242,133 @@ VARIABLE SAMPLES-SEEN VARIABLE UPS VARIABLE LAST-LEFT VARIABLE MOST-RIGHT VARIAB
  QUIET $2B 7 AY! 15 8 AY! 15 9 AY! 50 LISTEN MOST-RIGHT @ 32767 3 / S" B with noise on the right" CHECK
  MOST-LEFT @ 32767 S" A steady and B with noise: all on the left" CHECK ;
 
-TEST-NOPS TEST-INTERRUPTS TEST-CRTC TEST-RASTER TEST-MODES TEST-SOUND TEST-MEMORY TEST-PPI TEST-TYPING TEST-AMSDOS DEPTH 0 S" data stack" CHECK
+\ ---- The tape, round trip: the firmware of the 464 saves a program; the edges it writes become a .cdt of pulse
+\ blocks ($13), which the firmware loads and runs.
+CREATE KEYS 128 CELLS ALLOT KEYS 128 CELLS ERASE \ row * 16 + bit, + 256 with shift
+: KEY: ( row bit char -- ) >R SWAP 16 * + R> CELLS KEYS + ! ;
+8 5 CHAR a KEY: 6 6 CHAR b KEY: 7 6 CHAR c KEY: 7 5 CHAR d KEY: 7 2 CHAR e KEY: 6 5 CHAR f KEY: 6 4 CHAR g KEY:
+5 4 CHAR h KEY: 4 3 CHAR i KEY: 5 5 CHAR j KEY: 4 5 CHAR k KEY: 4 4 CHAR l KEY: 4 6 CHAR m KEY: 5 6 CHAR n KEY:
+4 2 CHAR o KEY: 3 3 CHAR p KEY: 8 3 CHAR q KEY: 6 2 CHAR r KEY: 7 4 CHAR s KEY: 6 3 CHAR t KEY: 5 2 CHAR u KEY:
+6 7 CHAR v KEY: 7 3 CHAR w KEY: 7 7 CHAR x KEY: 5 3 CHAR y KEY: 8 7 CHAR z KEY:
+4 0 CHAR 0 KEY: 8 0 CHAR 1 KEY: 8 1 CHAR 2 KEY: 7 1 CHAR 3 KEY: 7 0 CHAR 4 KEY: 6 1 CHAR 5 KEY: 6 0 CHAR 6 KEY:
+5 1 CHAR 7 KEY: 5 0 CHAR 8 KEY: 4 1 CHAR 9 KEY: 5 7 BL KEY: 3 1 CHAR - KEY: 2 2 13 KEY: 8 1 CHAR " KEY:
+CHAR " CELLS KEYS + 256 SWAP +!
+: TYPE-KEYS ( c-addr u -- ) \ each key down for 3 pictures, then up for 3
+ 0 ?DO DUP I + C@ CELLS KEYS + @ { k } k 256 AND IF KEY-ROWS 2 + DUP C@ 32 INVERT AND SWAP C! THEN
+  k 4 RSHIFT 15 AND KEY-ROWS + DUP C@ 1 k 15 AND LSHIFT INVERT AND SWAP C! 3 PICTURES KEYS-UP 3 PICTURES LOOP DROP ;
+: ENTER ( -- ) S\" \r" TYPE-KEYS ;
+CREATE CDT 400000 ALLOT VARIABLE CDT#
+: CDT, ( byte -- ) CDT CDT# @ + C! 1 CDT# +! ;
+: CDT2, ( n -- ) DUP 255 AND CDT, 8 RSHIFT CDT, ;
+: EDGE ( i -- t ) CELLS EDGES + @ ;
+: PULSE-LENGTH ( i -- n ) \ from edge i to the next, in T-states of 3.5 MHz
+ DUP 1+ EDGE# @ < IF DUP 1+ EDGE SWAP EDGE - 7 8 */ 65535 MIN ELSE DROP 3500 THEN ;
+: EDGES>CDT ( -- )
+ 0 CDT# ! S\" ZXTape!\x1A\x01\x14" 0 ?DO DUP I + C@ CDT, LOOP DROP
+ EDGE# @ 0 ?DO $13 CDT, EDGE# @ I - 255 MIN DUP CDT, 0 ?DO J I + PULSE-LENGTH CDT2, LOOP 255 +LOOP ;
+VARIABLE SAVE-TIME
+\ ---- The blocks of a .cdt, against lists of pulses worked out by hand (time * 4 + kind: 0 turn over, 1 low,
+\ 2 high, 3 stop), and the time of a pulse on the CPC (8 T-states of 3.5 MHz make 7 of 4 MHz).
+CREATE WANT 64 CELLS ALLOT VARIABLE WANT#
+: WANT, ( time kind -- ) SWAP 4 * + WANT WANT# @ CELLS + ! 1 WANT# +! ;
+: BYTES, ( b1 .. bn n -- ) 0 CDT# ! DUP 0 ?DO DUP I - PICK CDT, LOOP 0 ?DO DROP LOOP ;
+VARIABLE MARK : [[ ( -- ) DEPTH MARK ! ; : ]]CDT ( b1 .. bn -- ) DEPTH MARK @ - BYTES, CDT CDT# @ TAPE-INSERT ;
+: CDT-HEADER ( -- ) [CHAR] Z [CHAR] X [CHAR] T [CHAR] a [CHAR] p [CHAR] e [CHAR] ! $1A 1 20 ;
+: SAME-PULSES ( c-addr u -- ) \ the list of the tape against WANT
+ TAPE# @ WANT# @ = TAPE @ WANT# @ CELLS WANT OVER COMPARE 0= AND TRUE 2SWAP CHECK ;
+: TEST-CDT ( -- )
+ 0 WANT# ! [[ CDT-HEADER $12 $E8 $03 3 0 $13 2 100 0 200 0 $14 $F4 1 $E8 3 4 2 0 1 0 0 $A0 ]]CDT
+ 1000 0 WANT, 1000 0 WANT, 1000 0 WANT, 100 0 WANT, 200 0 WANT, 1000 0 WANT, 1000 0 WANT, 500 0 WANT, 500 0 WANT, 1000 0 WANT, 1000 0 WANT,
+ 500 0 WANT, 500 0 WANT, 3500 0 WANT, 3500 1 WANT, S" tone, pulses, data of 4 bits, pause of 2 ms" SAME-PULSES
+ 0 WANT# ! [[ CDT-HEADER $21 2 [CHAR] a [CHAR] b $24 2 0 $12 50 0 1 0 $25 $30 1 [CHAR] c $2B 1 0 0 0 1 $20 0 0 $22 ]]CDT
+ 50 0 WANT, 50 0 WANT, 0 2 WANT, 0 3 WANT, S" group, loop of 2, text, level, stop" SAME-PULSES
+ 0 WANT# ! [[ CDT-HEADER $15 10 0 0 0 6 2 0 0 $F0 $C0 ]]CDT 40 2 WANT, 40 1 WANT, 20 2 WANT, 40 1 WANT, S" direct recording: runs of a level" SAME-PULSES
+ [[ CDT-HEADER $10 0 0 1 0 $FF ]]CDT
+ TAPE# @ 3223 2 + 16 + S" standard speed: 3223 pilot pulses after a flag of $FF" CHECK
+ TAPE @ @ 2168 4 * S" pilot 2168" CHECK TAPE @ 3224 CELLS + @ 735 4 * S" second sync 735" CHECK
+ TAPE @ 3225 CELLS + @ 1710 4 * S" a 1 bit is 1710" CHECK
+ [[ CDT-HEADER $12 $58 $1B 2 0 ]]CDT \ two pulses of 7000: 8000 T-states each on the CPC
+ 1 MOTOR ! 0 TAPE-AT ! 1 TAPE-TO TAPE-LEVEL @ 1 S" the first pulse turns the level over at once" CHECK
+ 7999 TAPE-TO TAPE-LEVEL @ 1 S" and holds it for 8000 T-states" CHECK 8000 TAPE-TO TAPE-LEVEL @ 0 S" then the second" CHECK
+ 0 MOTOR ! 100000 TAPE-TO 1 MOTOR ! 107999 TAPE-TO TAPE-LEVEL @ 0 S" the tape stands while the motor is off" CHECK
+ 108000 TAPE-TO TAPE-PLAYING @ FALSE S" and stops at its end" CHECK 0 MOTOR ! ;
+
+: TEST-TAPE ( -- )
+ CPC-464 MACHINE-START 150 PICTURES S" 10 print 67-25" TYPE-KEYS ENTER S\" save\"t\"" TYPE-KEYS ENTER 10 PICTURES
+ S" Press REC and PLAY then any key:" SCREEN-HAS? TRUE S" save asks for the tape" CHECK
+ TAPE-RECORD S"  " TYPE-KEYS 0 BEGIN FRAME 1+ DUP 3000 = MOTOR @ 0= FRAMES @ 300 > AND OR UNTIL SAVE-TIME !
+ FALSE TAPE-RECORDING ! MOTOR @ 0 S" the motor stops after the save" CHECK EDGE# @ 2000 > TRUE S" edges written" CHECK
+ EDGES>CDT CPC-464 MACHINE-START CDT CDT# @ TAPE-INSERT 150 PICTURES S\" run\"" TYPE-KEYS ENTER 10 PICTURES
+ S" Press PLAY then any key:" SCREEN-HAS? TRUE S" load asks for the tape" CHECK
+ S"  " TYPE-KEYS SAVE-TIME @ 200 + PICTURES S" 42" SCREEN-HAS? TRUE S" the program came back and ran" CHECK ;
+
+\ ---- Snapshots: one of version 1 built by hand, one of version 3 with a packed chunk, and a 6128 saved and loaded.
+CREATE SNAP SNA-MOST 2* ALLOT
+: SNAP! ( byte offset -- ) SNAP + C! ;
+: SNAP-HEADER ( version -- )
+ SNAP SNA-MOST ERASE S" MV - SNA" SNAP SWAP MOVE $10 SNAP! ;
+: TEST-SNAPSHOT ( -- )
+ CPC-464 MACHINE-START 1 SNAP-HEADER $12 $12 SNAP! $56 $13 SNAP! $34 $14 SNAP! $C0 $22 SNAP! $40 $24 SNAP! 1 $25 SNAP!
+ $AB $27 SNAP! 1 $2E SNAP! 3 $30 SNAP! $8D $40 SNAP! 64 $6B SNAP!
+ $78 $4100 SNAP! $32 $4101 SNAP! $00 $4102 SNAP! $80 $4103 SNAP! $76 $4104 SNAP! \ at $4000: LD A,B LD ($8000),A HALT
+ SNAP 256 65536 + SNA-LOAD
+ R.A @ $12 S" A" CHECK R.BC @ $3456 S" BC" CHECK R.SP @ $C000 S" SP" CHECK R.IM @ 1 S" IM" CHECK
+ R.AF' @ $AB00 S" AF'" CHECK PALETTE 1 + C@ 3 S" colour of pen 1" CHECK SCREEN-MODE @ 1 S" mode 1" CHECK
+ ROM-FLAGS @ 12 S" both ROMs off" CHECK MODEL @ 0 S" the machine chosen (464)" CHECK
+ FRAME $8000 MEMORY + C@ $34 S" the program ran from PC $4000" CHECK
+ 3 SNAP-HEADER 2 $6D SNAP! S" MEM0" $100 SNAP + SWAP MOVE 9 $104 SNAP!
+ $E5 $108 SNAP! 0 $109 SNAP! 7 $10A SNAP! $E5 $10B SNAP! 16 $10C SNAP! $AA $10D SNAP! 9 $10E SNAP! $77 $10F SNAP! $88 $110 SNAP!
+ SNAP $111 SNA-LOAD MODEL @ 2 S" version 3: the 6128 of byte $6D" CHECK
+ MEMORY C@ $E5 S" $E5 0 is one $E5" CHECK MEMORY 1+ C@ 7 S" a byte as it is" CHECK
+ MEMORY 2 + C@ $AA S" $E5 16 $AA" CHECK MEMORY 17 + C@ $AA S" 16 of them" CHECK MEMORY 18 + C@ 9 S" then 9" CHECK
+ MEMORY 20 + C@ $88 S" chunk to its end" CHECK MEMORY 21 + C@ 0 S" and no further" CHECK
+ 5 $104 SNAP! SNAP $10D ['] SNA-LOAD CATCH DUP IF NIP NIP THEN BAD-SNAPSHOT S" a chunk that ends in $E5 16" CHECK
+ [[ CDT-HEADER $14 $F4 1 $E8 3 0 0 0 1 0 0 $80 ]]CDT TAPE# @ 16 S" 0 used bits count as 8" CHECK
+ CPC-6128 MACHINE-START 200 PICTURES S" 10 print 67-25" TYPE-KEYS ENTER SNAP SNA-SAVE { n }
+ n 256 131072 + S" a 6128 saves 128 KiB" CHECK
+ CPC-464 MACHINE-START SNAP n SNA-LOAD MODEL @ 2 S" and loads as a 6128" CHECK
+ SNAP n + SNA-SAVE n S" saved again" CHECK SNAP n SNAP n + n COMPARE 0 S" the same snapshot" CHECK
+ S" run" TYPE-KEYS ENTER 20 PICTURES S" 42" SCREEN-HAS? TRUE S" the program came back and ran" CHECK ;
+
+\ ---- Files: a .cdt, a .zip (stored, made here) with a snapshot, and the errors. The files are made in the current
+\ directory and deleted.
+CREATE ZIPPED 300000 ALLOT VARIABLE ZIPPED#
+: Z, ( byte -- ) ZIPPED ZIPPED# @ + C! 1 ZIPPED# +! ;
+: Z2, ( n -- ) DUP 255 AND Z, 8 RSHIFT 255 AND Z, ;
+: Z4, ( n -- ) DUP Z2, 16 RSHIFT Z2, ;
+: ZS, ( c-addr u -- ) 0 ?DO DUP I + C@ Z, LOOP DROP ;
+: CRC32 ( c-addr u -- crc )
+ $FFFFFFFF -ROT 0 ?DO DUP I + C@ ROT XOR 8 0 DO DUP 1 AND IF 1 RSHIFT $EDB88320 XOR ELSE 1 RSHIFT THEN LOOP SWAP LOOP
+ DROP $FFFFFFFF XOR ;
+CREATE ENTRIES 4 CELLS 4 * ALLOT VARIABLE ENTRY# \ name address, name length, crc, size, offset of each
+: ENTRY ( i -- a ) 5 * CELLS ENTRIES + ;
+: ZIP-START ( -- ) 0 ZIPPED# ! 0 ENTRY# ! ;
+: ZIP-ADD ( data u name n -- )
+ ENTRY# @ ENTRY { e } e 2! 2DUP CRC32 e 2 CELLS + ! DUP e 3 CELLS + ! ZIPPED# @ e 4 CELLS + ! 1 ENTRY# +!
+ $04034B50 Z4, 20 Z2, 0 Z2, 0 Z2, 0 Z2, $21 Z2, e 2 CELLS + @ Z4, DUP Z4, DUP Z4, e 2@ NIP Z2, 0 Z2, e 2@ ZS, ZS, ;
+: ZIP-END ( c-addr u -- ) \ writes the file
+ ZIPPED# @ { cd } ENTRY# @ 0 ?DO I ENTRY { e }
+  $02014B50 Z4, 20 Z2, 20 Z2, 0 Z2, 0 Z2, 0 Z2, $21 Z2, e 2 CELLS + @ Z4, e 3 CELLS + @ DUP Z4, Z4,
+  e 2@ NIP Z2, 0 Z2, 0 Z2, 0 Z2, 0 Z2, 0 Z4, e 4 CELLS + @ Z4, e 2@ ZS, LOOP
+ ZIPPED# @ cd - { size } $06054B50 Z4, 0 Z2, 0 Z2, ENTRY# @ Z2, ENTRY# @ Z2, size Z4, cd Z4, 0 Z2,
+ W/O BIN CREATE-FILE THROW >R ZIPPED ZIPPED# @ R@ WRITE-FILE THROW R> CLOSE-FILE THROW ;
+: WRITE-BYTES ( data u c-addr u -- ) W/O BIN CREATE-FILE THROW >R R@ WRITE-FILE THROW R> CLOSE-FILE THROW ;
+: SMALL-SNAPSHOT ( -- ) 1 SNAP-HEADER $77 $12 SNAP! $34 $22 SNAP! $12 $21 SNAP! 64 $6B SNAP! ;
+: TEST-MEDIA ( -- )
+ CPC-464 MACHINE-START [[ CDT-HEADER $12 $58 $1B 2 0 ]]CDT 0 TAPE# !
+ CDT CDT# @ S" cpc-test.cdt" WRITE-BYTES S" cpc-test.cdt" LOAD-MEDIA TAPE# @ 2 S" a .cdt into the tape" CHECK
+ SMALL-SNAPSHOT ZIP-START SNAP 65792 S" game/TEST.SNA" ZIP-ADD S" readme.txt" S" notes.txt" ZIP-ADD S" cpc-test.zip" ZIP-END
+ CPC-6128 S" cpc-test.zip" LOAD-MEDIA R.A @ $77 S" a .sna in a .zip" CHECK R.SP @ $3412 S" its SP" CHECK
+ MODEL @ 2 S" on the machine chosen" CHECK
+ ZIP-START CDT CDT# @ S" one.cdt" ZIP-ADD CDT CDT# @ S" two.CDT" ZIP-ADD S" cpc-test.zip" ZIP-END
+ S" cpc-test.zip" ['] LOAD-MEDIA CATCH DUP IF NIP NIP THEN NOT-ONE-MEDIUM S" a .zip with two tapes" CHECK
+ ZIP-START CDT CDT# @ S" __MACOSX/._one.cdt" ZIP-ADD CDT 9 S" one.cdt" ZIP-ADD S" cpc-test.zip" ZIP-END
+ S" cpc-test.zip" ['] LOAD-MEDIA CATCH DUP IF NIP NIP THEN BAD-TAPE S" ._ files left out; a broken .cdt" CHECK
+ TAPE# @ 2 S" and the tape before stays" CHECK
+ S" text" S" cpc-test.txt" WRITE-BYTES
+ S" cpc-test.txt" ['] LOAD-MEDIA CATCH DUP IF NIP NIP THEN NOT-MEDIA S" not a medium" CHECK
+ S" cpc-test.cdt" DELETE-FILE THROW S" cpc-test.zip" DELETE-FILE THROW S" cpc-test.txt" DELETE-FILE THROW ;
+
+TEST-NOPS TEST-INTERRUPTS TEST-CRTC TEST-RASTER TEST-MODES TEST-SOUND TEST-MEMORY TEST-PPI TEST-TYPING TEST-CDT TEST-TAPE TEST-SNAPSHOT TEST-MEDIA TEST-AMSDOS DEPTH 0 S" data stack" CHECK
 CHECKS @ . ." checks, " FAILURES @ . ." failures" CR
 FAILURES @ [IF] -4599 THROW [THEN] BYE

@@ -1,8 +1,8 @@
 # Amstrad CPC 464, 664 and 6128 (written in Forth)
 
-The Amstrad CPC: the [Z80](../z80/README.md) at 4 MHz with the wait states of the Gate Array, 64 KiB of RAM (128 KiB on the 6128), the ROMs of Amstrad, the Gate Array, the CRTC (6845), the 8255, the AY-3-8912 and the keyboard. The plan is [PLAN.md](../../PLAN.md) (in Japanese). [日本語](README.ja.md)
+The Amstrad CPC: the [Z80](../z80/README.md) at 4 MHz with the wait states of the Gate Array, 64 KiB of RAM (128 KiB on the 6128), the ROMs of Amstrad, the Gate Array, the CRTC (6845), the 8255, the AY-3-8912, the keyboard, the tape (.cdt) and snapshots (.sna). The plan is [PLAN.md](../../PLAN.md) (in Japanese). [日本語](README.ja.md)
 
-Stages 1-3 of the plan are done: the machine runs, BASIC starts and reads the keyboard, the picture is drawn character by character as the monitor shows it, and the AY makes its sound. Tapes and snapshots (stage 4), discs (5) and the window (6) come later.
+Stages 1-4 of the plan are done: the machine runs, BASIC starts and reads the keyboard, the picture is drawn character by character as the monitor shows it, the AY makes its sound, and tapes, snapshots and ZIP files load. Discs (stage 5) and the window (6) come later.
 
 ## Use
 
@@ -29,6 +29,9 @@ CPC-6128 MACHINE-START        \ or CPC-464, CPC-664
 | `PALETTE` `SCREEN-MODE` `HW-RGB` | the colours of the pens and the border, the mode, a hardware colour as $RRGGBB |
 | `CRTC-REGS` `CR@` | the CRTC registers |
 | `CRTC-TYPE` | the CRTC type of the next power on: 1 (at first) or 0 |
+| `LOAD-MEDIA` | `( c-addr u -- )` a .cdt into the tape, a .sna into the machine, or a .zip with exactly one of them |
+| `TAPE-INSERT` `TAPE-PLAY` `TAPE-REWIND` | `( c-addr u -- )` the bytes of a .cdt into the tape (PLAY pressed); PLAY again after the tape stopped; back to the start |
+| `SNA-LOAD` `SNA-SAVE` | `( c-addr u -- )` a snapshot into the machine; `( c-addr -- u )` the machine into a snapshot of version 2 (at most `SNA-MOST` bytes) |
 
 `emu/cpc/tests/boot.fs` runs a machine without a window and writes the last `PICTURE` as a PPM file (each line twice):
 
@@ -118,9 +121,26 @@ The AY-3-8912 (`emu/cpc/ay.fs`), after the model of `include/zx-spectrum-audio.f
 - Levels 3 dB apart, as `include/zx-ay-levels.fs` of ForthSigma: 0, 260, 367, 519, 733, 1036, 1463, 2067, 2920, 4125, 5826, 8230, 11626, 16422, 23197, 32767.
 - Stereo as the jack: left = (2A + B) / 3, right = (2C + B) / 3. Sample n of 48 kHz is the mean of the steps in it.
 
+## The tape
+
+`emu/cpc/tape.fs` turns a .cdt (the blocks of TZX) into a list of pulses, played on bit 7 of port B while the motor (port C bit 4) runs and PLAY is down. The times of a .cdt are T-states of 3.5 MHz: 8 of them are 7 T-states of the CPC, exactly.
+
+- Each pulse turns the level over and holds it. Blocks: $10 standard speed, $11 turbo, $12 pure tone, $13 pulse sequence, $14 pure data (two pulses a bit, the highest bit first, the used bits of the last byte, 0 counting as 8), $15 direct recording, $20 pause (0 stops the tape; `TAPE-PLAY` goes on), $24-$25 loops, $2B the level. Text and information blocks are passed over, and so are jumps, calls, selections, CSW ($18) and generalized data ($19), which are not done. An unknown block ends the tape there.
+- The pause after a block (and block $20) of n ms: the level turns over and holds 1 ms, then is low for the rest. The level starts low; at the end of the list the tape stops. Power on rewinds the tape.
+- A .cdt that cannot be read leaves the tape before in place.
+- The recorder (`TAPE-RECORD`, `EDGES`, `EDGE#`) keeps the T-state of each change of port C bit 5 while the motor runs; the tests use it (no .cdt is written).
+
+## Snapshots
+
+`emu/cpc/snapshot.fs` reads .sna of versions 1-3 and writes version 2. The header: the registers of the Z80, the Gate Array (pen, colours, mode and ROMs, RAM banking), the CRTC registers, the upper ROM, the 8255, the AY registers, the size of the RAM, and from version 2 the machine (0 464, 1 664, 2 6128; version 1: a 6128 when it holds 128 KiB, else the machine chosen). Version 3 with no RAM after the header has it in chunks MEM0 and MEM1 (packed: $E5 n b is n bytes b, $E5 0 one $E5); other chunks are passed over. What the file does not hold starts again: the counters of the CRTC (at the start of a picture), the interrupt counter (0), the steps of the AY (its envelope starts again), the tape.
+
+## Files
+
+`emu/cpc/media.fs`: `LOAD-MEDIA` takes a .cdt, a .sna, or a .zip with exactly one of them (macOS's `._` files left out), by the ending, case ignored, at most 4 MiB. Nothing is unpacked to the disk.
+
 ## Tests
 
-- `emu/cpc/tests/run.fs`: 153 checks: the NOPs of 65 instructions and of the interrupts, the times of the interrupts with the CRTC of the firmware (every 52 lines, the clear at the vertical sync, the clear by the Gate Array), the vertical sync in port B, the vertical adjust and MA of the CRTC, bands of colour made by the CPU in the border (OUT every 4 and 7 µs), the dots of modes 0, 1 and 2 and the place of the picture against values worked out by hand (the model of `compare_cpc.py` uses the same formulas as the Forth code for the dots and the address, so it does not check those), the sound against values worked out by hand (the number of samples, a tone of 625 Hz, envelope ramps of 25.6 ms, the levels and the stereo, noise), the ROMs and the banking, the 8255 and the AY registers, and the three machines with their ROMs: a 464 shows `Ready` and answers `print 67-25` with 42 (typed on the keyboard rows, read back through the font of the ROM); `print himem` gives 42619 on the 664 and the 6128 (AMSDOS took its memory) and 43903 on the 464.
+- `emu/cpc/tests/run.fs`: 203 checks: the NOPs of 65 instructions and of the interrupts, the times of the interrupts with the CRTC of the firmware (every 52 lines, the clear at the vertical sync, the clear by the Gate Array), the vertical sync in port B, the vertical adjust and MA of the CRTC, bands of colour made by the CPU in the border (OUT every 4 and 7 µs), the dots of modes 0, 1 and 2 and the place of the picture against values worked out by hand (the model of `compare_cpc.py` uses the same formulas as the Forth code for the dots and the address, so it does not check those), the sound against values worked out by hand (the number of samples, a tone of 625 Hz, envelope ramps of 25.6 ms, the levels and the stereo, noise), the ROMs and the banking, the 8255 and the AY registers, the blocks of a .cdt against lists of pulses worked out by hand and the time of a pulse on the CPC, a round trip of the tape (the 464 saves a program with `save"t"`, its edges become a .cdt of pulse blocks, and `run"` loads and runs it: 42), snapshots (one of version 1 made by hand, one of version 3 with a packed chunk, a 6128 saved, loaded, saved again the same, and its program run), files (a .cdt, a .sna in a .zip made by the test, a .zip with two tapes, a broken .cdt that leaves the tape before, a file of another kind), and the three machines with their ROMs: a 464 shows `Ready` and answers `print 67-25` with 42 (typed on the keyboard rows, read back through the font of the ROM); `print himem` gives 42619 on the 664 and the 6128 (AMSDOS took its memory) and 43903 on the 464.
 - `emu/cpc/tests/compare_cpc.py` (with `cpc_model.py` and `replay.fs`): the CRTC and the Gate Array against a plain Python model that works one microsecond at a time, on random port accesses without the CPU: random screen memory, the CRTC of the firmware with random changes, random writes to the CRTC and the Gate Array, reads of port B and the CRTC, acknowledges; every fourth scenario keeps the CRTC of the firmware and clears the interrupt counter so that it is 30-33 at the vertical sync. Compared: every picture, the T-state of every interrupt, every value read. Seeds 1-3 with 40 scenarios of 4 pictures and seed 7 with 48 of 20: no difference. Each of 25 faults put on purpose into the Forth code (one at a time, by a script outside the repository) is found.
 - `emu/cpc/tests/compare_ay.py` (with `ay_model.py` and `replay_ay.fs`): the sound against a Python model that counts the 1 MHz clock of the AY with the dividers as separate counters, on random writes at random times to all registers (tones from 0 to $FFF, all 16 shapes of the envelope, short and long periods). Every sample is compared. Seeds 1-3 with 24 scenarios of 2 s: no difference. Each of 19 faults put on purpose into `ay.fs` is found.
 - `emu/z80/tests/run.fs` and `public.py`: the Z80 (61 checks; 3 files of SingleStepTests/z80, 3,000 cases, agree after the changes).
@@ -136,4 +156,6 @@ The documents of the CPC (CPCWiki) could not be read by the tools of this work, 
 - CRTC reads: R12-R17 on type 0, R14-R17 on type 1 (R12 and R13 read 0), the others 0. The status of type 1 reads $FF for now.
 - The picture: a write shows from the next character; black during the syncs of the CRTC (the Gate Array makes its own, shorter syncs for the monitor: not done); the place of the picture on the monitor (14 µs after the start of the horizontal sync, 36 lines after the start of the vertical sync) and the times of the monitor without syncs (68 µs, 320 lines).
 - Type 1 takes R12 and R13 at each line of row 0; MA of the next row at HCC = R1.
+- The tape: the pause (1 ms after a turn, then low), the level at the start (low), power on rewinds; the blocks not done ($18 $19, jumps and calls). The polarity of bit 7 (the level as it is).
+- Snapshots: the offsets of the header and the packing of version 3 come from what is generally known of the format (no document could be read); what is not in the file starts again as above. No .cdt or .sna of others was at hand: the tests use files made by the firmware or by hand.
 - The sound: the steps of the AY at T-states 32, 64, ... from power on, a write at T-state t after the steps at t or before; the levels (3 dB a step, not measured); the stereo mix ((2A + B) / 3, (2C + B) / 3); a sample is the mean of its steps (no other filter). At power on the AY registers are 0, the tones and the noise counters 0, the shift register 1, the envelope stopped at 0.
