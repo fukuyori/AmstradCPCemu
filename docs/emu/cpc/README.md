@@ -2,7 +2,7 @@
 
 The Amstrad CPC: the [Z80](../z80/README.md) at 4 MHz with the wait states of the Gate Array, 64 KiB of RAM (128 KiB on the 6128), the ROMs of Amstrad, the Gate Array, the CRTC (6845), the 8255, the AY-3-8912, the keyboard, the tape (.cdt), the disc (µPD765A, .dsk) and snapshots (.sna). The plan is [PLAN.md](../../PLAN.md) (in Japanese). [日本語](README.ja.md)
 
-Stages 1-5 of the plan are done: the machine runs, BASIC starts and reads the keyboard, the picture is drawn character by character as the monitor shows it, the AY makes its sound, tapes, snapshots and ZIP files load, and AMSDOS reads and writes discs. The window (stage 6) comes later.
+Stages 1-6 of the plan are done: the machine runs, BASIC starts and reads the keyboard, the picture is drawn character by character as the monitor shows it, the AY makes its sound, tapes, snapshots and ZIP files load, AMSDOS reads and writes discs, and it plays in a window with sound, keys and gamepads. Stage 7 (test programs, speed, games) comes next.
 
 ## Use
 
@@ -38,6 +38,58 @@ CPC-6128 MACHINE-START        \ or CPC-464, CPC-664
 
 ```
 sigma emu/cpc/tests/boot.fs [--464 | --664 | --6128] [pictures [screen.ppm]]
+```
+
+## Playing
+
+```
+sigma emu/cpc/play.fs [--464 | --664 | --6128] [--crtc 0 | --crtc 1] [--no-run] [FILE ...]
+```
+
+The 6128 and CRTC type 1 when nothing is chosen. FILE: a .dsk (into drive A), a .cdt (into the recorder, PLAY pressed), a .sna (into the machine), or a .zip with exactly one of them; up to 8. The first goes in at power on; F6 puts in the next (after the last, the first again), for games on more than one disc or tape. Without FILE the machine starts in BASIC. Writes to a disc stay in memory and are lost at the end.
+
+After power on (150 pictures on the 464, 200 on the 664 and the 6128: BASIC is ready) the player types what loads the file, unless `--no-run`:
+
+- a disc: `run"NAME` and RETURN, for the first file of user 0 in the directory whose type is BAS, BIN or none and whose name is letters and digits (a file called DISC goes first). With no such file: `|cpm` on a disc of the SYSTEM format with no files at all, else `cat`. Nothing on the 464, which has no disc drive.
+- a tape: `|tape` and RETURN on the 664 and the 6128, then `run"` and RETURN, and after half a second a space (for "press any key").
+- a snapshot: nothing.
+
+F5 powers on again and types again; F6 types nothing (the program running asks for the next disc or tape).
+
+| Key | |
+|---|---|
+| F2 | stop and go on |
+| F5 | power on again (the disc and the tape stay in, the tape rewound) |
+| F6 | the next FILE |
+| F9 | fast, on and off: 8 pictures a round, one shown, no sound and no waiting (to load a tape) |
+| Esc, the close button | quit |
+
+The keys of the CPC are where they are on a Japanese keyboard (read by place in the window; in a terminal by character, which cannot tell SHIFT):
+
+| PC | CPC |
+|---|---|
+| letters, digits, `- ^ @ [ ] , . / \` | the same place |
+| `;` and `:` | `:` and `;` (the key beside L is `:` on the CPC) |
+| Return | RETURN |
+| right Alt, 変換, かな | ENTER (the small one) |
+| left Alt, 無変換, 英数 | COPY |
+| ¥, Delete | CLR |
+| Backspace | DEL |
+| Shift, Ctrl, Caps Lock, Tab | SHIFT, CONTROL, CAPS LOCK, TAB |
+| 半角/全角, F1 | ESC |
+| arrows | the cursor keys |
+| keypad 8 2 4 6 (7 9 1 3 both ways), 0 or Enter, `.` | joystick 0: up, down, left, right, fire 1, fire 2 |
+
+The function keys f0-f9 of the CPC are not on the PC. Gamepads: the first is joystick 0, the second joystick 1 (the keys 6 5 R T G F). Of the standard layout: fire 1 the lower or the left button, fire 2 the right or the upper one, the cross and the left stick; others: buttons 0 and 3 fire 1, 1 and 2 fire 2, the hat, and the stick once it was moved. Both ways at once (up and down, left and right) count as neither.
+
+The window shows `PICTURE` with each line twice (768 by 544), as large as fits with its shape. The sound goes to the sound device at 48 kHz in stereo, and the device sets the speed (19.968 ms a picture); without a device the machine keeps to the clock, silent. A slow computer shows at least every third picture.
+
+As a library: `INCLUDE emu/cpc/play.fs` then `ALSO CPC S" game.dsk" CPC-PLAY`.
+
+`emu/cpc/tests/try.fs` runs a file without a window or sound and reports every 250 pictures (the PC, the dots changed, the lowest and highest sample, the tape motor), with the same options and typing; from picture 1500 it holds SPACE and fire 1 now and then to get past a title:
+
+```
+sigma emu/cpc/tests/try.fs [options] FILE [pictures [picture.ppm]]
 ```
 
 ## The ROMs
@@ -154,6 +206,7 @@ The AY-3-8912 (`emu/cpc/ay.fs`), after the model of `include/zx-spectrum-audio.f
 ## Tests
 
 - `emu/cpc/tests/run.fs`: 266 checks: the NOPs of 65 instructions and of the interrupts, the times of the interrupts with the CRTC of the firmware (every 52 lines, the clear at the vertical sync, the clear by the Gate Array), the vertical sync in port B, the vertical adjust and MA of the CRTC, bands of colour made by the CPU in the border (OUT every 4 and 7 µs), the dots of modes 0, 1 and 2 and the place of the picture against values worked out by hand (the model of `compare_cpc.py` uses the same formulas as the Forth code for the dots and the address, so it does not check those), the sound against values worked out by hand (the number of samples, a tone of 625 Hz, envelope ramps of 25.6 ms, the levels and the stereo, noise), the ROMs and the banking, the 8255 and the AY registers, the blocks of a .cdt against lists of pulses worked out by hand and the time of a pulse on the CPC, a round trip of the tape (the 464 saves a program with `save"t"`, its edges become a .cdt of pulse blocks, and `run"` loads and runs it: 42), snapshots (one of version 1 made by hand, one of version 3 with a packed chunk, a 6128 saved, loaded, saved again the same, and its program run), files (a .cdt, a .sna in a .zip made by the test, a .zip with two tapes, a broken .cdt that leaves the tape before, a file of another kind), the disc controller through its ports (no controller on the 464; sense interrupt, invalid commands, specify, recalibrate and drive status without a disc, seek, read ID, read data and its result, a sector not found, write data and read it back, format), a .dsk of the extended format (sides, a track not formatted, a short sector, drive B) and one that is not a .dsk, AMSDOS on a 6128 (`cat` without a disc: "disc missing"; on a blank disc of the DATA format `save"t"`, `cat` showing `T       .BAS` and 177K free, the name in the directory sector, and `run"t"` on a machine powered on again: 42), and the three machines with their ROMs: a 464 shows `Ready` and answers `print 67-25` with 42 (typed on the keyboard rows, read back through the font of the ROM); `print himem` gives 42619 on the 664 and the 6128 (AMSDOS took its memory) and 43903 on the 464.
+- `emu/cpc/tests/run-play.fs`: 238 checks of the player with a scripted clock, keyboard, window, gamepads and sound device (no window is opened): every key of the table above by place and the keys by character, focus; the gamepads (standard and other layouts, the cross, the stick, the hat, both ways at once, an unknown pad not yet touched, the second pad as joystick 1); the directory of a disc (which file is run, DISC first, user 1, deleted, names that are not letters and digits, the second extent, hidden files) and what is typed for each kind of file and machine; the typing (BASIC answers `print 67-25` and `print (6+1)*6=42;3/3,`; the typing stands while no picture runs); files run through `CPC-PLAY` from start to end: a program saved by AMSDOS on a disc is loaded and run by the typed `run"DISC` (42), a tape saved by the 464 is loaded on the 6128 by the typed `|tape` and `run"` (42), a snapshot shows its screen, a .zip with the disc runs, and the errors of files; the time (500 pictures in 500 × 19.968 ms with no gap in the sound and nothing lost, a slower and a faster device, the 464, a device that starts late or never, without sound, a slow computer, a clock set back, no device, a device that does not close); F2, F9 (8 pictures a round, no sound, no waiting), F5, F6 (round the files, one that is not there); the close button and errors; the command line (the machines, `--crtc`, `--no-run`, two files, wrong options).
 - `emu/cpc/tests/compare_cpc.py` (with `cpc_model.py` and `replay.fs`): the CRTC and the Gate Array against a plain Python model that works one microsecond at a time, on random port accesses without the CPU: random screen memory, the CRTC of the firmware with random changes, random writes to the CRTC and the Gate Array, reads of port B and the CRTC, acknowledges; every fourth scenario keeps the CRTC of the firmware and clears the interrupt counter so that it is 30-33 at the vertical sync. Compared: every picture, the T-state of every interrupt, every value read. Seeds 1-3 with 40 scenarios of 4 pictures and seed 7 with 48 of 20: no difference. Each of 25 faults put on purpose into the Forth code (one at a time, by a script outside the repository) is found.
 - `emu/cpc/tests/compare_ay.py` (with `ay_model.py` and `replay_ay.fs`): the sound against a Python model that counts the 1 MHz clock of the AY with the dividers as separate counters, on random writes at random times to all registers (tones from 0 to $FFF, all 16 shapes of the envelope, short and long periods). Every sample is compared. Seeds 1-3 with 24 scenarios of 2 s: no difference. Each of 19 faults put on purpose into `ay.fs` is found.
 - `emu/z80/tests/run.fs` and `public.py`: the Z80 (61 checks; 3 files of SingleStepTests/z80, 3,000 cases, agree after the changes).
@@ -172,4 +225,5 @@ The documents of the CPC (CPCWiki) could not be read by the tools of this work, 
 - The tape: the pause (1 ms after a turn, then low), the level at the start (low), power on rewinds; the blocks not done ($18 $19, jumps and calls). The polarity of bit 7 (the level as it is).
 - The disc: the controller and the .dsk formats from what is generally known of them (no document could be read); ready without the motor, seeks at once, no overrun, the matching of N, the results of the special cases above.
 - Snapshots: the offsets of the header and the packing of version 3 come from what is generally known of the format (no document could be read); what is not in the file starts again as above. No .cdt or .sna of others was at hand: the tests use files made by the firmware or by hand.
+- The player: the keys by place on a Japanese keyboard (decision 6 of the plan) with ENTER, COPY, CLR and ESC on the keys above; the joystick bits of row 9 (bit 0 up, 1 down, 2 left, 3 right, 4 fire 2, 5 fire 1) and row 6 for joystick 1; what is typed for a disc or a tape and when (150 and 200 pictures); F9 for fast.
 - The sound: the steps of the AY at T-states 32, 64, ... from power on, a write at T-state t after the steps at t or before; the levels (3 dB a step, not measured); the stereo mix ((2A + B) / 3, (2C + B) / 3); a sample is the mean of its steps (no other filter). At power on the AY registers are 0, the tones and the noise counters 0, the shift register 1, the envelope stopped at 0.
