@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pairs
+import quick
 
 
 def sample(old, new):
@@ -56,6 +57,50 @@ class Workspace(unittest.TestCase):
         first = pairs.version(root)
         ppm.write_text('version two')
         self.assertNotEqual(first['benchmark'], pairs.version(root)['benchmark'])
+
+
+class Quick(unittest.TestCase):
+    def setUp(self):
+        root = workspace(self)
+        media = root / 'input'
+        media.write_bytes(b'data')
+        self.args = argparse.Namespace(baseline=root / 'pairs.json', out=root / 'quick.json',
+                                       all=False, timeout=7)
+        info = dict(roms='roms', benchmark='bench')
+        self.env = dict(old=info, new=info, sigma_sha256='s', machine='m', cpu='cpu',
+                        system='os', power='p', options=pairs.OPTIONS, frames=pairs.FRAMES)
+        row = {side: dict(us=us, pc=5) for side, us in [('old', 300), ('new', 900)]}
+        self.data = dict(environment=self.env,
+                         inputs=pairs.inputs([f'{t}={media}' for t in pairs.TITLES]),
+                         pairs={t+'/fixed': [row] for t in pairs.TITLES})
+        pairs.save(self.args.baseline, self.data)
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        stack.enter_context(patch.object(pairs, 'environment', return_value=self.env))
+        self.measure = stack.enter_context(patch.object(pairs, 'measure'))
+
+    def test_three_runs(self):
+        self.measure.side_effect = [dict(us=u, pc=5) for u in (1200, 3000, 600)]
+        quick.run(self.args)
+        result = json.loads(self.args.out.read_text(encoding='utf-8'))['fixed']
+        self.assertEqual(list(result), ['rtype'])
+        self.assertEqual(result['rtype']['ratio'], 2)
+        self.assertEqual(result['rtype']['us_per_frame'], 2)
+        self.assertEqual(self.measure.call_count, 3)
+
+    def test_all_fixed(self):
+        self.args.all = True
+        self.measure.return_value = dict(us=600, pc=5)
+        quick.run(self.args)
+        self.assertEqual([c.args[2:4] for c in self.measure.call_args_list],
+                         [(t, 'fixed') for t in pairs.TITLES for _ in range(3)])
+
+    def test_wrong_pc(self):
+        self.measure.return_value = dict(us=600, pc=6)
+        with self.assertRaisesRegex(ValueError, 'PC'):
+            quick.run(self.args)
+        self.assertFalse(self.args.out.exists())
 
 
 class Runner(unittest.TestCase):
