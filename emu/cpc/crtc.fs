@@ -36,8 +36,13 @@ CREATE CRTC-MASKS 255 C, 255 C, 255 C, 255 C, 127 C, 31 C, 127 C, 127 C, 255 C, 
 : START-ADDRESS ( -- ma ) 12 CR@ 8 LSHIFT 13 CR@ OR ;
 : HSYNC-WIDTH ( -- n ) 3 CR@ 15 AND ;
 : VSYNC-LINES ( -- n ) CRTC-KIND @ 0= IF 3 CR@ 4 RSHIFT ?DUP IF EXIT THEN THEN 16 ;
-: DISPEN? ( -- flag ) \ type 0: R8 bits 5-4 = 11 turn the picture off
- HCC @ 1 CR@ < VCC @ 6 CR@ < AND ADJUST @ 0= AND CRTC-KIND @ 0= 8 CR@ $30 AND $30 = AND 0= AND ;
+\ HCC is the only part of DISPEN that changes at every character. A write
+\ to R1, R6 or R8 can change the limit even in the middle of a line.
+VARIABLE DISPLAY-END
+: DISPLAY-END! ( -- )
+ VCC @ 6 CR@ < ADJUST @ 0= AND
+ CRTC-KIND @ 0= 8 CR@ $30 AND $30 = AND 0= AND IF 1 CR@ ELSE 0 THEN DISPLAY-END ! ;
+: DISPEN? ( -- flag ) HCC @ DISPLAY-END @ < ;
 : VSYNC? ( -- flag ) VSYNC-LEFT @ 0<> ;
 
 DEFER HSYNC-START ( -- )
@@ -47,7 +52,7 @@ DEFER DRAW ( -- ) \ the character at CRTC-AT, before the counters go on (the Gat
 ' NOOP IS HSYNC-START ' DROP IS HSYNC-END ' NOOP IS VSYNC-START ' NOOP IS DRAW
 : MA ( -- ma ) MA-ROW @ HCC @ + 16383 AND ; \ of this character
 
-: NEW-FRAME ( -- ) 0 VCC ! 0 VLC ! 0 ADJUST ! START-ADDRESS DUP MA-ROW ! MA-NEXT ! ;
+: NEW-FRAME ( -- ) 0 VCC ! 0 VLC ! 0 ADJUST ! START-ADDRESS DUP MA-ROW ! MA-NEXT ! DISPLAY-END! ;
 : NEW-LINE ( -- )
  0 HCC ! VSYNC-LEFT @ IF -1 VSYNC-LEFT +! THEN
  ADJUST @ IF 1 ADJUST-LINES +! ADJUST-LINES @ 5 CR@ < 0= IF NEW-FRAME THEN
@@ -56,6 +61,7 @@ DEFER DRAW ( -- ) \ the character at CRTC-AT, before the counters go on (the Gat
    VCC @ 4 CR@ = IF 5 CR@ IF -1 ADJUST ! 0 ADJUST-LINES ! 1 VCC +! ELSE NEW-FRAME THEN ELSE 1 VCC +! 127 VCC @ AND VCC ! THEN
   ELSE 1 VLC +! 31 VLC @ AND VLC ! THEN THEN
  CRTC-KIND @ 1 = VCC @ 0= AND ADJUST @ 0= AND IF START-ADDRESS DUP MA-ROW ! MA-NEXT ! THEN \ type 1: R12 R13 in row 0
+ DISPLAY-END!
  VCC @ 7 CR@ = VLC @ 0= AND ADJUST @ 0= AND VSYNC-LEFT @ 0= AND IF VSYNC-LINES VSYNC-LEFT ! VSYNC-START THEN ;
 : CHARACTER ( -- ) \ the character at CRTC-AT
  HCC @ DUP 1 CR@ = IF MA-ROW @ 1 CR@ + MA-NEXT ! THEN
@@ -75,7 +81,8 @@ DEFER DRAW ( -- ) \ the character at CRTC-AT, before the counters go on (the Gat
  2 CR@ 0 CR@ > IF line ELSE line 2 CR@ + HSYNC-WIDTH + THEN 4 * CRTC-AT @ + ; \ in the next line, or none in it
 
 : CRTC-SELECT ( byte -- ) 31 AND CRTC-SELECTED ! ;
-: CRTC-WRITE ( byte -- ) CRTC-SELECTED @ DUP 16 < IF TUCK CRTC-MASKS + C@ AND SWAP CRTC-REGS + C! ELSE 2DROP THEN ;
+: CRTC-WRITE ( byte -- ) CRTC-SELECTED @ DUP 16 < IF
+ TUCK CRTC-MASKS + C@ AND SWAP CRTC-REGS + C! DISPLAY-END! ELSE 2DROP THEN ;
 \ Reads: R12-R17 on type 0 (R12 and R13 read 0 on type 1); the others read 0.
 : CRTC-READ ( -- byte )
  CRTC-SELECTED @ DUP 12 < OVER 17 > OR IF DROP 0 EXIT THEN

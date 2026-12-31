@@ -66,7 +66,7 @@ class MachineComparison(unittest.TestCase):
 
 FAULTS = (
     # Move the write position one character right, keeping the bounds check.
-    ('cpc.fs', b'BEAM-X @ DUP 0 48 WITHIN', b'BEAM-X @ 1+ DUP 0 48 WITHIN', 'picture'),
+    ('cpc.fs', b'BEAM-X @ DUP ROW-WIDTH', b'BEAM-X @ 1+ DUP ROW-WIDTH', 'picture'),
     # Ignore writes to the low byte of the tone period of channel A.
     ('ay.fs', b'TUCK AY-MASKS + C@ AND',
      b'DUP 0= IF 2DROP EXIT THEN TUCK AY-MASKS + C@ AND', 'PCM'),
