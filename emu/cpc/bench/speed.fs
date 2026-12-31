@@ -1,22 +1,62 @@
 \ The speed of the machine without a window or sound device:
-\ sigma emu/cpc/bench/speed.fs [--464 | --664 | --6128] [--crtc 0 | --crtc 1] [--no-run] FILE   (.dsk, .cdt, .sna, .zip)
-\ Puts FILE in and types for it as play.fs does, runs 2000 pictures to get past the loading (from picture 1500 SPACE
+\ sigma emu/cpc/bench/speed.fs [options] FILE [before.ppm after.ppm]
+\ Puts FILE in and types for it as play.fs does, runs 2000 pictures by default (from picture 1500 SPACE
 \ and fire 1 held now and then, as in tests/try.fs), then times 600 more (12 seconds of a real machine) with the
 \ sound computed, and prints the time a picture took. A real picture lasts 19.968 ms (79872 T at 4 MHz).
 : NO-PLAY-START ;
 INCLUDE emu/cpc/play.fs
 ALSO Z80 ALSO CPC DEFINITIONS DECIMAL
+INCLUDE emu/cpc/tests/ppm.fs
+2000 VALUE WARMUP
 : HOLD-BUTTONS ( picture -- ) \ SPACE, then fire 1 on the next round
  DUP 1500 < IF DROP EXIT THEN 1500 - 150 /MOD SWAP 6 < IF 1 AND IF 9 5 KEY-AT ELSE 5 7 KEY-AT THEN PRESS-KEY ELSE DROP THEN ;
-: RUN-SOME ( from to -- ) SWAP ?DO KEYS-UP TYPE-NOW I HOLD-BUTTONS FRAME LOOP ;
+DEFER BENCH-KEYS  ' HOLD-BUTTONS IS BENCH-KEYS
+: TYPE-BUTTON ( char -- ) CELLS CHAR-KEYS + @ PRESS-KEY ;
+: PINBALL-KEYS ( picture -- )
+ DUP 1020 1030 WITHIN IF 2 2 KEY-AT PRESS-KEY THEN
+ DUP 1280 1370 WITHIN IF 5 7 KEY-AT PRESS-KEY THEN
+ DUP 1550 1570 WITHIN OVER 1790 1810 WITHIN OR IF 8 7 KEY-AT PRESS-KEY THEN
+ DUP 1630 1650 WITHIN SWAP 1900 1920 WITHIN OR IF 4 6 KEY-AT PRESS-KEY THEN ;
+: ALIEN-KEYS ( picture -- )
+ DUP 1800 1810 WITHIN OVER 2200 2210 WITHIN OR IF [CHAR] 2 TYPE-BUTTON THEN
+ DUP 1900 1910 WITHIN OVER 2300 2310 WITHIN OR IF [CHAR] 0 TYPE-BUTTON THEN
+ 2400 >= IF 9 3 KEY-AT PRESS-KEY 9 5 KEY-AT PRESS-KEY THEN ;
+: ZOLLOWERS-KEYS ( picture -- )
+ DUP 12500 12800 WITHIN OVER 100 MOD 10 < AND IF [CHAR] 1 TYPE-BUTTON THEN
+ 12800 >= IF 9 3 KEY-AT PRESS-KEY 9 5 KEY-AT PRESS-KEY THEN ;
+: RTYPE-KEYS ( picture -- )
+ DUP 2250 2256 WITHIN IF 9 5 KEY-AT PRESS-KEY THEN
+ DUP 2700 2706 WITHIN IF 5 7 KEY-AT PRESS-KEY THEN
+ DUP 2960 3000 WITHIN IF 9 0 KEY-AT PRESS-KEY THEN
+ DUP 2960 >= IF 2960 - 12 MOD 6 < IF 5 7 KEY-AT PRESS-KEY THEN ELSE DROP THEN ;
+: SCENE! ( addr u -- )
+ 2DUP S" rtype" COMPARE 0= IF 2DROP 2900 TO WARMUP ['] RTYPE-KEYS IS BENCH-KEYS EXIT THEN
+ 2DUP S" zollowers" COMPARE 0= IF 2DROP 12700 TO WARMUP ['] ZOLLOWERS-KEYS IS BENCH-KEYS EXIT THEN
+ 2DUP S" pinball" COMPARE 0= IF 2DROP 1400 TO WARMUP ['] PINBALL-KEYS IS BENCH-KEYS EXIT THEN
+ 2DUP S" alien" COMPARE 0= IF 2DROP 2400 TO WARMUP ['] ALIEN-KEYS IS BENCH-KEYS EXIT THEN
+ 2DROP BAD-SETTING THROW ;
+: BENCH-OPTION? ( addr u -- flag )
+ 2DUP S" --scene" COMPARE 0= IF 2DROP NEXT-ARG SCENE! TRUE EXIT THEN OPTION? ;
+: RUN-SOME ( from to -- ) SWAP ?DO KEYS-UP TYPE-NOW I BENCH-KEYS FRAME LOOP ;
+: SAVE-PICTURE ( -- )
+ NEXT-ARG DUP 0= IF 2DROP EXIT THEN
+ DUP 4 < IF BAD-SETTING THROW THEN
+ 2DUP + 4 - 4 S" .ppm" COMPARE IF BAD-SETTING THROW THEN PICTURE-PPM ;
 : .MS ( us -- ) 10 / 100 /MOD 0 .R [CHAR] . EMIT 0 <# # # #> TYPE ;
 : SPEED ( -- )
  TAPE-EMPTY 0 DISC-EJECT 1 DISC-EJECT MACHINE-START -1 LOADED-KIND ! 0 LOAD-NOW AUTO-TYPE
- 0 2000 RUN-SOME UTIME DROP 2000 2600 RUN-SOME UTIME DROP SWAP - { us }
- ." 600 pictures: " us 1000 / . ." ms, " us 600 / .MS ."  ms a picture (PC " R.PC @ HEX . DECIMAL ." )" CR ;
+ 0 WARMUP RUN-SOME SAVE-PICTURE
+ UTIME DROP WARMUP DUP 600 + RUN-SOME UTIME DROP SWAP - { us }
+ SAVE-PICTURE
+ ." 600 pictures: " us 1000 / . ." ms, " us 600 / .MS ."  ms a picture (PC " R.PC @ HEX . DECIMAL ." )" CR
+ ." BENCH us=" us 0 .R ."  pc=" R.PC @ 0 .R CR ;
+: BENCH-USAGE ( -- )
+ ." sigma emu/cpc/bench/speed.fs [--464 | --664 | --6128] [--crtc 0 | --crtc 1] [--no-run]" CR
+ ."   [--scene alien|pinball|rtype|zollowers] FILE [before.ppm after.ppm]" CR ;
 : MAIN ( -- )
  TRUE TO AUTO-RUN CPC-6128 1 CRTC-TYPE ! FALSE MACHINE-GIVEN ! FALSE CRTC-GIVEN ! FALSE RUN-GIVEN !
- NEXT-ARG BEGIN 2DUP OPTION? WHILE NEXT-ARG REPEAT
- DUP 0= IF 2DROP ." sigma emu/cpc/bench/speed.fs [--464 | --664 | --6128] [--crtc 0 | --crtc 1] [--no-run] FILE" CR EXIT THEN
+ NEXT-ARG 2DUP S" --help" COMPARE 0= IF 2DROP BENCH-USAGE EXIT THEN
+ BEGIN 2DUP BENCH-OPTION? WHILE NEXT-ARG REPEAT
+ DUP 0= IF 2DROP BENCH-USAGE EXIT THEN
  0 FILES# ! FILE+ ['] SPEED CATCH ?DUP IF ." stopped: " ERROR-TEXT CR THEN ;
 MAIN BYE
