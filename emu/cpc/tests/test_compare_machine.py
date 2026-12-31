@@ -1,15 +1,18 @@
-"""Check that the machine comparison catches picture and sound faults.
+"""Check snapshot audio against the AY model and detect picture and sound faults.
 
 Run from the repository root with python emu/cpc/tests/test_compare_machine.py.
 Only a temporary copy is changed. Use this on the reference implementation
 when checking a faster version with compare_machine.py.
 """
 import shutil
+import struct
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 import compare_machine as machine
+from ay_model import AY
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -30,6 +33,25 @@ def copy_machine(dest):
 
 
 class MachineComparison(unittest.TestCase):
+    def test_snapshot_audio(self):
+        # Version 2, CPC 464, 64 KiB. High bits exercise the register masks.
+        registers = bytes([73, 0xF1, 17, 0, 7, 2, 0xE3, 0x28, 15, 16, 12, 11, 1, 10])
+        snapshot = bytearray(256 + 65536)
+        snapshot[:8] = b'MV - SNA'
+        snapshot[0x10] = 2
+        snapshot[0x6B] = 64
+        snapshot[0x5B:0x5B + len(registers)] = registers
+        model = AY()
+        for reg, value in enumerate(registers):
+            model.write(0, reg, value)
+        model.run_to(79872)
+        with tempfile.TemporaryDirectory() as tmp:
+            source, pcm = Path(tmp, 'test.sna'), Path(tmp, 'test.pcm')
+            source.write_bytes(snapshot)
+            subprocess.run(['sigma', 'emu/cpc/tests/snapshot_ay.fs', source, pcm],
+                           cwd=ROOT, check=True, timeout=60)
+            self.assertEqual(list(struct.iter_unpack('<hh', pcm.read_bytes())), model.samples)
+
     def test_faults(self):
         work = ROOT / '.work'
         work.mkdir(exist_ok=True)
@@ -67,9 +89,8 @@ class MachineComparison(unittest.TestCase):
 FAULTS = (
     # Move the write position one character right, keeping the bounds check.
     ('cpc.fs', b'BEAM-X @ DUP ROW-WIDTH', b'BEAM-X @ 1+ DUP ROW-WIDTH', 'picture'),
-    # Ignore writes to the low byte of the tone period of channel A.
-    ('ay.fs', b'TUCK AY-MASKS + C@ AND',
-     b'DUP 0= IF 2DROP EXIT THEN TUCK AY-MASKS + C@ AND', 'PCM'),
+    # Keep the register write but skip the tone period refresh.
+    ('ay.fs', b'2/ TONE-PERIOD! EXIT', b'DROP EXIT', 'PCM'),
 )
 
 
